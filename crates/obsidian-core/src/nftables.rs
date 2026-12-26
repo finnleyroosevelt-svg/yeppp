@@ -1,0 +1,111 @@
+use obsidian_common::{FirewallRule, ObsidianError, Result, RuleAction, Protocol, AddressFamily};
+use std::process::Command;
+
+pub struct NftablesManager {
+    table: String,
+}
+
+impl NftablesManager {
+    pub fn new() -> Self {
+        Self { table: "obsidian".to_string() }
+    }
+
+    pub fn ensure_base(&self) -> Result<()> {
+        // Create table if missing (idempotent)
+        let _ = Command::new("nft")
+            .args(["add", "table", "inet", &self.table])
+            .status();
+        // base chain for output filtering with low priority hook
+        let _ = Command::new("nft")
+            .args([
+                "add", "chain", "inet", &self.table, "output",
+                "{", "type", "filter", "hook", "output", "priority", "0", ";", "policy", "accept", ";", "}",
+            ])
+            .status();
+        // chain for obsidian decisions
+        let _ = Command::new("nft")
+            .args(["add", "chain", "inet", &self.table, "obsidian_output"])
+            .status();
+        // jump from output to obsidian_output
+        let _ = Command::new("nft")
+            .args(["add", "rule", "inet", &self.table, "output", "jump", "obsidian_output"])
+            .status();
+        // default deny rule at end of obsidian_output (drop unknown)
+        let _ = Command::new("nft")
+            .args(["add", "rule", "inet", &self.table, "obsidian_output", "drop"])
+            .status();
+        Ok(())
+    }
+
+    pub fn apply_rule(&self, rule: &FirewallRule) -> Result<()> {
+        // Build a match + verdict. Insert before the final drop by using position? We'll add allow/drop rules.
+        // For simplicity, add rule to obsidian_output chain. Ordering: allow rules first.
+        let mut args: Vec<String> = vec![
+            "add".into(), "rule".into(), "inet".into(), self.table.clone(), "obsidian_output".into(),
+        ];
+        // uid match
+        if let Some(uid) = rule.uid {
+            args.extend(["meta", "skuid", uid.to_string()].iter().map(|s| s.to_string()));
+        }
+        // protocol
+        if let Some(p) = rule.protocol {
+            let proto = match p {
+                Protocol::Tcp => "tcp",
+                Protocol::Udp => "udp",
+                Protocol::Icmp => "icmp",
+                Protocol::Other(_) => "ip",
+            };
+            args.extend(["meta", "l4proto", proto.to_string()].iter().map(|s| s.to_string()));
+        }
+        // destination
+        if let Some(dst) = &rule.dst {
+            match dst.family {
+                AddressFamily::V4 => {
+                    args.extend(["ip", "daddr", dst.addr.clone()].iter().map(|s| s.to_string()));
+                }
+                AddressFamily::V6 => {
+                    args.extend(["ip6", "daddr", dst.addr.clone()].iter().map(|s| s.to_string()));
+                }
+            }
+        }
+        if let Some(port) = rule.port {
+            args.extend(["th", "dport", port.to_string()].iter().map(|s| s.to_string()));
+        }
+        // mark-based app id (if present) - skip for now
+        // verdict
+        let verdict = match rule.action {
+            RuleAction::Allow => "accept",
+            RuleAction::Deny => "drop",
+        };
+        args.push(verdict.to_string());
+        let status = Command::new("nft").args(&args).status().map_err(ObsidianError::Io)?;
+        if !status.success() {
+            return Err(ObsidianError::Internal("nft add rule failed".into()));
+        }
+        Ok(())
+    }
+
+    pub fn remove_all_obsidian_rules(&self) -> Result<()> {
+        // Flush only obsidian_output chain, then re-add drop
+        let _ = Command::new("nft")
+            .args(["flush", "chain", "inet", &self.table, "obsidian_output"])
+            .status();
+        let _ = Command::new("nft")
+            .args(["add", "rule", "inet", &self.table, "obsidian_output", "drop"])
+            .status();
+        Ok(())
+    }
+
+    pub fn teardown(&self) -> Result<()> {
+        let _ = Command::new("nft")
+            .args(["delete", "table", "inet", &self.table])
+            .status();
+        Ok(())
+    }
+
+    pub fn list_tables(&self) -> Result<Vec<String>> {
+        let out = Command::new("nft").args(["list", "tables"]).output().map_err(ObsidianError::Io)?;
+        let s = String::from_utf8_lossy(&out.stdout);
+        Ok(s.lines().map(|l| l.to_string()).collect())
+    }
+}

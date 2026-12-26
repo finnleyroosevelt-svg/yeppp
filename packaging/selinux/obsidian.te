@@ -1,0 +1,38 @@
+policy_module(obsidian, 1.0.0)
+
+require {
+    type init_t;
+    type unconfined_t;
+    type kernel_t;
+    class capability { net_admin net_raw };
+    class file { read write create open getattr setattr };
+    class sock_file { create unlink write };
+    class unix_stream_socket { create bind listen accept connect read write };
+    class process { transition };
+}
+
+type obsidian_t;
+type obsidian_exec_t;
+type obsidian_var_lib_t;
+type obsidian_run_t;
+type obsidian_etc_t;
+
+init_daemon_domain(obsidian_t, obsidian_exec_t)
+
+# Allow daemon to manage its files
+manage_dirs_pattern(obsidian_t, obsidian_var_lib_t, obsidian_var_lib_t)
+manage_files_pattern(obsidian_t, obsidian_var_lib_t, obsidian_var_lib_t)
+manage_sock_files_pattern(obsidian_t, obsidian_run_t, obsidian_run_t)
+
+# nftables / netlink
+allow obsidian_t self:capability { net_admin net_raw };
+allow obsidian_t self:netlink_netfilter_socket { create bind read write };
+
+# read proc
+allow obsidian_t proc_t:file { read getattr open };
+
+# execute mihomo
+allow obsidian_t mihomo_exec_t:file { read execute };
+
+# logging
+logging_send_syslog_msg(obsidian_t)

@@ -1,0 +1,20 @@
+[Unit]
+Description=Obsidian-managed Mihomo (managed by obsidiand)
+After=obsidian.service
+PartOf=obsidian.service
+
+[Service]
+Type=simple
+User=mihomo
+Group=mihomo
+ExecStart=/usr/bin/mihomo -f /etc/obsidian/mihomo.yaml
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/obsidian
+
+[Install]
+WantedBy=multi-user.target
