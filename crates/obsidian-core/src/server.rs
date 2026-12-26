@@ -2,6 +2,7 @@ use obsidian_common::{IpcRequest, IpcResponse, ObsidianError, PeerCredentials, R
 use crate::daemon::DaemonCore;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
+use std::os::unix::io::AsRawFd;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixListener as TokioUnixListener;
 
