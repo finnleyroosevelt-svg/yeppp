@@ -1,14 +1,13 @@
 use obsidian_common::{
     ConnectionEvent, DaemonStatus, DiagnosticsInfo, FirewallRule, IpcRequest, IpcResponse,
-    MihomoStatus, ObsidianError, PendingDecision, Result, RuleFilter, RuleUpdate, Verdict, API_VERSION,
+    PendingDecision, Result, RuleFilter, Verdict, API_VERSION,
 };
-use crate::identity_resolver;
 use crate::mihomo::MihomoSupervisor;
 use crate::nftables::NftablesManager;
 use crate::storage::Storage;
 use chrono::{Duration, Utc};
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Instant;
 use uuid::Uuid;
 

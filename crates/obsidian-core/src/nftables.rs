@@ -45,7 +45,7 @@ impl NftablesManager {
         ];
         // uid match
         if let Some(uid) = rule.uid {
-            args.extend(["meta", "skuid", uid.to_string()].iter().map(|s| s.to_string()));
+            args.extend(["meta", "skuid", &uid.to_string()].iter().map(|s| s.to_string()));
         }
         // protocol
         if let Some(p) = rule.protocol {
@@ -55,21 +55,21 @@ impl NftablesManager {
                 Protocol::Icmp => "icmp",
                 Protocol::Other(_) => "ip",
             };
-            args.extend(["meta", "l4proto", proto.to_string()].iter().map(|s| s.to_string()));
+            args.extend(["meta", "l4proto", proto].iter().map(|s| s.to_string()));
         }
         // destination
         if let Some(dst) = &rule.dst {
             match dst.family {
                 AddressFamily::V4 => {
-                    args.extend(["ip", "daddr", dst.addr.clone()].iter().map(|s| s.to_string()));
+                    args.extend(["ip", "daddr", &dst.addr.clone()].iter().map(|s| s.to_string()));
                 }
                 AddressFamily::V6 => {
-                    args.extend(["ip6", "daddr", dst.addr.clone()].iter().map(|s| s.to_string()));
+                    args.extend(["ip6", "daddr", &dst.addr.clone()].iter().map(|s| s.to_string()));
                 }
             }
         }
         if let Some(port) = rule.port {
-            args.extend(["th", "dport", port.to_string()].iter().map(|s| s.to_string()));
+            args.extend(["th", "dport", &port.to_string()].iter().map(|s| s.to_string()));
         }
         // mark-based app id (if present) - skip for now
         // verdict

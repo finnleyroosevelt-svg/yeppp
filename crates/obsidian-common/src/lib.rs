@@ -4,7 +4,7 @@ pub mod ipc;
 pub mod policy;
 pub mod version;
 
-pub use error::ObsidianError;
+pub use error::{ObsidianError, Result};
 pub use identity::*;
 pub use ipc::*;
 pub use policy::*;

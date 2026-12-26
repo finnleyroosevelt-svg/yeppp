@@ -1,20 +1,21 @@
-use obsidian_common::{IpcRequest, IpcResponse, ObsidianError, PeerCredentials, Result, encode_frame, read_frame, write_frame};
+use obsidian_common::{IpcRequest, IpcResponse, ObsidianError, PeerCredentials, Result};
 use crate::daemon::DaemonCore;
-use nix::sys::socket::{getsockopt, sockopt::PeerCredentials as PeerCred};
 use std::os::unix::io::AsRawFd;
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixStream;
 use std::sync::Arc;
-use std::thread;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixListener as TokioUnixListener;
 
 pub fn peer_credentials(stream: &UnixStream) -> Result<PeerCredentials> {
-    let creds = getsockopt(stream.as_raw_fd(), PeerCred).map_err(|e| ObsidianError::Internal(e.to_string()))?;
-    Ok(PeerCredentials {
-        pid: creds.pid() as u32,
-        uid: creds.uid(),
-        gid: creds.gid(),
-    })
+    use std::os::unix::io::AsRawFd;
+    let fd = stream.as_raw_fd();
+    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let ret = unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_PEERCRED, &mut cred as *mut _ as *mut _, &mut len) };
+    if ret != 0 {
+        return Err(ObsidianError::Internal("getsockopt failed".into()));
+    }
+    Ok(PeerCredentials { pid: cred.pid as u32, uid: cred.uid, gid: cred.gid })
 }
 
 pub async fn run_server(socket_path: &str, core: Arc<DaemonCore>) -> Result<()> {
@@ -85,11 +86,8 @@ async fn write_resp(stream: &mut tokio::net::UnixStream, resp: &IpcResponse) -> 
 
 fn peer_creds_from_tokio(stream: &tokio::net::UnixStream) -> Option<PeerCredentials> {
     // Use std conversion
-    let std_stream = stream.as_fd();
-    // nix getsockopt needs AsRawFd; use std::os::unix::io::AsRawFd on the borrowed fd via try_clone? 
-    // Simpler: use libc getsockopt on the fd.
     use std::os::unix::io::AsRawFd;
-    let fd = std_stream.as_raw_fd();
+    let fd = stream.as_raw_fd();
     let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
     let ret = unsafe {

@@ -1,7 +1,5 @@
 use clap::{Parser, Subcommand};
 use obsidian_common::{IpcRequest, IpcResponse, PeerCredentials, encode_frame, read_frame};
-use serde_json::json;
-use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use uuid::Uuid;
 
@@ -92,18 +90,19 @@ enum MihomoAction {
 fn send_request(socket: &str, req: &IpcRequest) -> anyhow::Result<IpcResponse> {
     let mut stream = UnixStream::connect(socket)?;
     let payload = serde_json::to_vec(req)?;
-    write_frame(&mut stream, &payload)?;
-    let resp_bytes = read_frame(&mut stream)?;
+    obsidian_common::write_frame(&mut stream, &payload)?;
+    let resp_bytes = obsidian_common::read_frame(&mut stream)?;
     let resp: IpcResponse = serde_json::from_slice(&resp_bytes)?;
     Ok(resp)
 }
 
-fn write_frame(stream: &mut UnixStream, payload: &[u8]) -> std::io::Result<()> {
-    obsidian_common::write_frame(stream, payload)
-}
-
-fn read_frame(stream: &mut UnixStream) -> std::io::Result<Vec<u8>> {
-    obsidian_common::read_frame(stream)
+fn proto_str(p: &obsidian_common::Protocol) -> &'static str {
+    match p {
+        obsidian_common::Protocol::Tcp => "tcp",
+        obsidian_common::Protocol::Udp => "udp",
+        obsidian_common::Protocol::Icmp => "icmp",
+        _ => "other",
+    }
 }
 
 fn main() {
@@ -262,7 +261,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 if cli.json { println!("{}", serde_json::to_string_pretty(&es)?); }
                 else {
                     for e in es {
-                        println!("{} {} {} -> {}:{}", e.timestamp, e.comm, e.protocol_str(), e.dst.addr, e.dst.port);
+                        println!("{} {} {} -> {}:{}", e.timestamp, e.comm, proto_str(&e.protocol), e.dst.addr, e.dst.port);
                     }
                 }
             } else { print_resp(&resp, cli.json)?; }
@@ -326,15 +325,3 @@ fn parse_duration(s: &str) -> obsidian_common::RuleDuration {
     }
 }
 
-// helper trait for display
-trait ProtoStr { fn protocol_str(&self) -> &'static str; }
-impl ProtoStr for obsidian_common::ConnectionEvent {
-    fn protocol_str(&self) -> &'static str {
-        match self.protocol {
-            obsidian_common::Protocol::Tcp => "tcp",
-            obsidian_common::Protocol::Udp => "udp",
-            obsidian_common::Protocol::Icmp => "icmp",
-            _ => "other",
-        }
-    }
-}
