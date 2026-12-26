@@ -29,7 +29,7 @@ enforcement, eBPF attribution, Mihomo supervision, and an authenticated CLI.
 %autosetup
 
 %build
-cargo build --release --locked
+cargo build --release
 
 %install
 install -Dm755 target/release/obsidiand %{buildroot}/%{_bindir}/obsidiand
