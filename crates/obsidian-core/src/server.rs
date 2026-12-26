@@ -1,14 +1,12 @@
 use obsidian_common::{IpcRequest, IpcResponse, ObsidianError, PeerCredentials, Result};
 use crate::daemon::DaemonCore;
-use std::os::unix::io::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixListener as TokioUnixListener;
 
 pub fn peer_credentials(stream: &UnixStream) -> Result<PeerCredentials> {
-    use std::os::unix::io::AsRawFd;
-    let fd = stream.as_raw_fd();
+        let fd = stream.as_raw_fd();
     let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
     let ret = unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_PEERCRED, &mut cred as *mut _ as *mut _, &mut len) };
@@ -86,8 +84,7 @@ async fn write_resp(stream: &mut tokio::net::UnixStream, resp: &IpcResponse) -> 
 
 fn peer_creds_from_tokio(stream: &tokio::net::UnixStream) -> Option<PeerCredentials> {
     // Use std conversion
-    use std::os::unix::io::AsRawFd;
-    let fd = stream.as_raw_fd();
+        let fd = stream.as_raw_fd();
     let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
     let ret = unsafe {

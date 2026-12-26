@@ -296,7 +296,10 @@ impl DaemonCore {
         let rules = self.rules.lock().unwrap();
         let matched = rules.iter().find(|r| rule_matches(r, &ev));
         let verdict = match matched {
-            Some(r) if r.enabled => r.action.into(),
+            Some(r) if r.enabled => match r.action {
+                obsidian_common::RuleAction::Allow => Verdict::Allow,
+                obsidian_common::RuleAction::Deny => Verdict::Deny,
+            },
             _ => Verdict::Deny,
         };
         drop(rules);
@@ -381,15 +384,6 @@ fn rule_matches(r: &FirewallRule, ev: &ConnectionEvent) -> bool {
     // expiry
     if let Some(exp) = r.expires_at { if Utc::now() > exp { return false; } }
     true
-}
-
-impl From<obsidian_common::RuleAction> for Verdict {
-    fn from(a: obsidian_common::RuleAction) -> Self {
-        match a {
-            obsidian_common::RuleAction::Allow => Verdict::Allow,
-            obsidian_common::RuleAction::Deny => Verdict::Deny,
-        }
-    }
 }
 
 fn read_selinux_mode() -> String {
