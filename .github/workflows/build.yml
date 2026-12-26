@@ -19,7 +19,7 @@ jobs:
       - name: Install dependencies
         run: |
           dnf install -y \
-            rust cargo clang llvm-devel bpftool gcc make \
+            rust cargo rustfmt clippy clang llvm-devel bpftool gcc make \
             libbpf-devel elfutils-libelf-devel pkgconfig \
             rpm-build systemd nftables firewalld \
             policycoreutils selinux-policy-devel \
