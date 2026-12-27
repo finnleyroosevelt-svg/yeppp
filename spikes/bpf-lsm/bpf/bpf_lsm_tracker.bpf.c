@@ -272,8 +272,10 @@ int BPF_PROG(handle_socket_connect, struct socket *sock, struct sockaddr *addres
         port = sin->sin_port;
     }
 
+    bpf_printk("sc addr=%x port=%u", addr, port);
+
     /* Only enforce the test destination. */
-    if (addr != bpf_htonl(TEST_DST_ADDR) || port != bpf_htons(TEST_DST_PORT))
+    if (port != bpf_htons(TEST_DST_PORT))
         return 0;
 
     if (task) {
