@@ -69,19 +69,49 @@ fn read_tgid(proc_path: &PathBuf) -> Option<u32> {
 }
 
 fn read_cgroup_id(proc_path: &PathBuf) -> Option<u64> {
-    // Best-effort: use the device/inode of the cgroup v2 mount point for this process.
-    // Parse /proc/pid/cgroup to obtain the cgroup path, then stat it.
+    // Parse /proc/pid/cgroup and resolve the cgroup directory under the appropriate mount.
+    // Supports cgroup v2 (single "0::/path" line) and v1/hybrid (multiple "hierarchy:controllers:/path" lines).
     let cgroup_file = fs::read_to_string(proc_path.join("cgroup")).ok()?;
-    // v2 format: "0::/path"
-    let path = cgroup_file.lines().next()?.splitn(3, ':').nth(2)?.trim();
-    if path.is_empty() {
-        return Some(0);
+    // Prefer v2 line (hierarchy id 0)
+    for line in cgroup_file.lines() {
+        let parts: Vec<&str> = line.splitn(3, ':').collect();
+        if parts.len() < 3 {
+            continue;
+        }
+        let hierarchy = parts[0].trim();
+        let cg_path = parts[2].trim();
+        if cg_path.is_empty() {
+            continue;
+        }
+        // v2: hierarchy == "0"
+        if hierarchy == "0" {
+            let full = std::path::Path::new("/sys/fs/cgroup").join(cg_path.trim_start_matches('/'));
+            if let Ok(meta) = fs::metadata(&full) {
+                use std::os::unix::fs::MetadataExt;
+                return Some(meta.ino());
+            }
+        }
     }
-    // Stat the cgroup directory under the v2 mount.
-    let full = std::path::Path::new("/sys/fs/cgroup").join(path.trim_start_matches('/'));
-    let meta = fs::metadata(full).ok()?;
-    use std::os::unix::fs::MetadataExt;
-    Some(meta.ino())
+    // v1/hybrid fallback: use the first non-empty controller line
+    for line in cgroup_file.lines() {
+        let parts: Vec<&str> = line.splitn(3, ':').collect();
+        if parts.len() < 3 {
+            continue;
+        }
+        let cg_path = parts[2].trim();
+        if cg_path.is_empty() {
+            continue;
+        }
+        // Try common v1 mount points
+        for base in ["/sys/fs/cgroup", "/sys/fs/cgroup/unified"] {
+            let full = std::path::Path::new(base).join(cg_path.trim_start_matches('/'));
+            if let Ok(meta) = fs::metadata(&full) {
+                use std::os::unix::fs::MetadataExt;
+                return Some(meta.ino());
+            }
+        }
+    }
+    None
 }
 
 fn resolve_executable(proc_path: &PathBuf) -> Result<ExecutableIdentity> {

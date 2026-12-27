@@ -14,8 +14,6 @@
 #endif
 
 #define MAX_PROC 16384
-#define TEST_DST_ADDR 0x010200C0u
-#define TEST_DST_PORT 18080
 
 struct proc_key {
     __u32 tgid;
@@ -265,8 +263,8 @@ int BPF_PROG(handle_socket_connect, struct socket *sock, struct sockaddr *addres
         port = sin->sin_port;
     }
 
-    /* Only enforce the test destination. */
-    if (addr != bpf_htonl(TEST_DST_ADDR) || port != bpf_htons(TEST_DST_PORT))
+    /* General-purpose enforcement: all destinations. */
+    if (addr == 0 || port == 0)
         return 0;
 
     if (task) {
@@ -345,11 +343,8 @@ int BPF_PROG(handle_socket_sendmsg, struct socket *sock, struct msghdr *msg, int
         }
     }
 
-    /* Only enforce the test destination; allow other traffic. */
-    if (addr != 0 && (addr != bpf_htonl(TEST_DST_ADDR) || port != bpf_htons(TEST_DST_PORT)))
-        return 0;
-
-    /* If we could not determine destination, do not block (fail-open for unknown). */
+    /* General-purpose enforcement: all destinations. */
+    /* If we could not determine destination, fail-open (cannot enforce). */
     if (addr == 0)
         return 0;
 

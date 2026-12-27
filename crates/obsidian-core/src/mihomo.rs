@@ -249,9 +249,13 @@ tun:
 
     fn http_get(&self, path: &str) -> Result<String> {
         let addr = &self.controller_addr;
-        let mut stream = std::net::TcpStream::connect(addr)
-            .map_err(|e| ObsidianError::Internal(format!("connect {}: {}", addr, e)))?;
+        let mut stream = std::net::TcpStream::connect_timeout(
+            &addr.parse().map_err(|e| ObsidianError::Internal(format!("bad addr {}: {}", addr, e)))?,
+            std::time::Duration::from_secs(3),
+        )
+        .map_err(|e| ObsidianError::Internal(format!("connect {}: {}", addr, e)))?;
         stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).ok();
+        stream.set_write_timeout(Some(std::time::Duration::from_secs(3))).ok();
         let req = format!("GET {} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n", path, addr);
         stream.write_all(req.as_bytes()).map_err(ObsidianError::Io)?;
         let mut reader = BufReader::new(stream);
@@ -266,7 +270,18 @@ tun:
             }
         }
         let mut body = String::new();
-        reader.read_to_string(&mut body).map_err(ObsidianError::Io)?;
+        // Limit response size to 1MB
+        let mut buf = [0u8; 4096];
+        let mut total = 0usize;
+        loop {
+            let n = reader.read(&mut buf).map_err(ObsidianError::Io)?;
+            if n == 0 { break; }
+            total += n;
+            if total > 1_048_576 {
+                return Err(ObsidianError::Internal("response too large".into()));
+            }
+            body.push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
         // Check status
         if !status_line.contains("200") {
             return Err(ObsidianError::Internal(format!("http status: {}", status_line.trim())));
@@ -276,9 +291,13 @@ tun:
 
     fn http_put(&self, path: &str, body: &str) -> Result<String> {
         let addr = &self.controller_addr;
-        let mut stream = std::net::TcpStream::connect(addr)
-            .map_err(|e| ObsidianError::Internal(format!("connect {}: {}", addr, e)))?;
+        let mut stream = std::net::TcpStream::connect_timeout(
+            &addr.parse().map_err(|e| ObsidianError::Internal(format!("bad addr {}: {}", addr, e)))?,
+            std::time::Duration::from_secs(3),
+        )
+        .map_err(|e| ObsidianError::Internal(format!("connect {}: {}", addr, e)))?;
         stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).ok();
+        stream.set_write_timeout(Some(std::time::Duration::from_secs(3))).ok();
         let req = format!(
             "PUT {} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
             path, addr, body.len(), body
@@ -294,12 +313,22 @@ tun:
                 break;
             }
         }
-        let mut body = String::new();
-        reader.read_to_string(&mut body).map_err(ObsidianError::Io)?;
+        let mut resp_body = String::new();
+        let mut buf = [0u8; 4096];
+        let mut total = 0usize;
+        loop {
+            let n = reader.read(&mut buf).map_err(ObsidianError::Io)?;
+            if n == 0 { break; }
+            total += n;
+            if total > 1_048_576 {
+                return Err(ObsidianError::Internal("response too large".into()));
+            }
+            resp_body.push_str(&String::from_utf8_lossy(&buf[..n]));
+        }
         if !status_line.contains("200") && !status_line.contains("204") {
             return Err(ObsidianError::Internal(format!("http status: {}", status_line.trim())));
         }
-        Ok(body)
+        Ok(resp_body)
     }
 }
 

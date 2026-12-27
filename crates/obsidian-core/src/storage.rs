@@ -8,51 +8,75 @@ pub struct Storage {
 }
 
 impl Storage {
+    const SCHEMA_VERSION: i64 = 1;
+
+    fn run_migrations(conn: &Connection) -> Result<()> {
+        // Ensure meta table exists for version tracking
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )
+        .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+
+        // Read current version
+        let current: i64 = conn
+            .query_row(
+                "SELECT value FROM meta WHERE key='schema_version'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+
+        // Migration 1: create base tables
+        if current < 1 {
+            conn.execute_batch(
+                r#"
+                CREATE TABLE IF NOT EXISTS rules (
+                    id TEXT PRIMARY KEY,
+                    json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS events (
+                    id TEXT PRIMARY KEY,
+                    ts TEXT NOT NULL,
+                    json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS pending (
+                    id TEXT PRIMARY KEY,
+                    json TEXT NOT NULL,
+                    expires_at TEXT NOT NULL
+                );
+                "#,
+            )
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+            conn.execute(
+                "INSERT INTO meta (key, value) VALUES ('schema_version', '1') ON CONFLICT(key) DO UPDATE SET value='1'",
+                [],
+            )
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        }
+
+        // Future migrations go here with incremental version checks
+
+        Ok(())
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(ObsidianError::Io)?;
         }
         let conn = Connection::open(path).map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
-        conn.execute_batch(
-            r#"
-            PRAGMA journal_mode=WAL;
-            PRAGMA synchronous=NORMAL;
-            CREATE TABLE IF NOT EXISTS rules (
-                id TEXT PRIMARY KEY,
-                json TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS events (
-                id TEXT PRIMARY KEY,
-                ts TEXT NOT NULL,
-                json TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS pending (
-                id TEXT PRIMARY KEY,
-                json TEXT NOT NULL,
-                expires_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS meta (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            );
-            "#,
-        )
-        .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        // Run versioned migrations
+        Self::run_migrations(&conn)?;
         Ok(Self { conn: Mutex::new(conn) })
     }
 
     pub fn in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory().map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
-        conn.execute_batch(
-            r#"
-            CREATE TABLE IF NOT EXISTS rules (id TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, ts TEXT NOT NULL, json TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS pending (id TEXT PRIMARY KEY, json TEXT NOT NULL, expires_at TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            "#,
-        )
-        .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        Self::run_migrations(&conn)?;
         Ok(Self { conn: Mutex::new(conn) })
     }
 

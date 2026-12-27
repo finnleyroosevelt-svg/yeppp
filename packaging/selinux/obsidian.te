@@ -7,7 +7,6 @@ require {
     type proc_t;
     type sysfs_t;
     type bpf_t;
-    type fs_t;
     type mihomo_exec_t;
     type cgroup_t;
     class capability { net_admin net_raw dac_override };

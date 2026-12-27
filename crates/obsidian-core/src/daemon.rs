@@ -27,6 +27,8 @@ pub struct DaemonCore {
     pub ebpf_attached: Mutex<bool>,
     pub bpf: Mutex<Option<BpfManager<DaemonCore>>>,
     pub bpf_identities: Mutex<HashMap<EnfIdent, obsidian_common::AppIdentity>>,
+    pub firewall_reconciled: Mutex<bool>,
+    pub last_reconciliation_error: Mutex<Option<String>>,
     pub max_pending: usize,
     pub max_events: usize,
 }
@@ -50,6 +52,8 @@ impl DaemonCore {
             ebpf_attached: Mutex::new(false),
             bpf: Mutex::new(None),
             bpf_identities: Mutex::new(HashMap::new()),
+            firewall_reconciled: Mutex::new(false),
+            last_reconciliation_error: Mutex::new(None),
             max_pending: 1024,
             max_events: 10000,
         }
@@ -108,7 +112,7 @@ impl DaemonCore {
                 }
             }
             IpcRequest::RulesAdd { rule } => {
-                if !is_admin(peer.uid) {
+                if !crate::auth::is_admin(peer.uid, peer.pid) {
                     return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() };
                 }
                 // apply to nftables
@@ -121,7 +125,7 @@ impl DaemonCore {
                 IpcResponse::Rule(rule)
             }
             IpcRequest::RulesUpdate { id, update } => {
-                if !is_admin(peer.uid) {
+                if !crate::auth::is_admin(peer.uid, peer.pid) {
                     return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() };
                 }
                 let mut rules = self.rules.lock().unwrap();
@@ -152,7 +156,7 @@ impl DaemonCore {
                 }
             }
             IpcRequest::RulesEnable { id } => {
-                if !is_admin(peer.uid) {
+                if !crate::auth::is_admin(peer.uid, peer.pid) {
                     return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() };
                 }
                 let mut rules = self.rules.lock().unwrap();
@@ -172,7 +176,7 @@ impl DaemonCore {
                 }
             }
             IpcRequest::RulesDisable { id } => {
-                if !is_admin(peer.uid) {
+                if !crate::auth::is_admin(peer.uid, peer.pid) {
                     return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() };
                 }
                 let mut rules = self.rules.lock().unwrap();
@@ -191,7 +195,7 @@ impl DaemonCore {
                 }
             }
             IpcRequest::RulesDelete { id } => {
-                if !is_admin(peer.uid) {
+                if !crate::auth::is_admin(peer.uid, peer.pid) {
                     return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() };
                 }
                 let removed = { self.rules.lock().unwrap().iter().find(|r| r.id == id).cloned() };
@@ -221,7 +225,7 @@ impl DaemonCore {
             }
             IpcRequest::PendingAllow { id, duration, scope } => {
                 // Authorization boundary: only admin/root may approve.
-                if !is_admin(peer.uid) {
+                if !crate::auth::is_admin(peer.uid, peer.pid) {
                     return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "only admin may approve network access".into() };
                 }
                 // Also ensure caller is not the same process requesting (defense in depth)
@@ -270,7 +274,7 @@ impl DaemonCore {
                 IpcResponse::Ok
             }
             IpcRequest::PendingDeny { id, duration } => {
-                if !is_admin(peer.uid) {
+                if !crate::auth::is_admin(peer.uid, peer.pid) {
                     return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() };
                 }
                 let mut pending = self.pending.lock().unwrap();
@@ -330,19 +334,19 @@ impl DaemonCore {
             }
             IpcRequest::MihomoStatus => IpcResponse::Mihomo(self.mihomo.status()),
             IpcRequest::MihomoStart => {
-                if !is_admin(peer.uid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
+                if !crate::auth::is_admin(peer.uid, peer.pid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
                 match self.mihomo.start() { Ok(_) => IpcResponse::Ok, Err(e) => IpcResponse::Error { code: "MIHOMO".into(), message: e.to_string() } }
             }
             IpcRequest::MihomoStop => {
-                if !is_admin(peer.uid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
+                if !crate::auth::is_admin(peer.uid, peer.pid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
                 match self.mihomo.stop() { Ok(_) => IpcResponse::Ok, Err(e) => IpcResponse::Error { code: "MIHOMO".into(), message: e.to_string() } }
             }
             IpcRequest::MihomoRestart => {
-                if !is_admin(peer.uid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
+                if !crate::auth::is_admin(peer.uid, peer.pid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
                 match self.mihomo.restart() { Ok(_) => IpcResponse::Ok, Err(e) => IpcResponse::Error { code: "MIHOMO".into(), message: e.to_string() } }
             }
             IpcRequest::Shutdown => {
-                if !is_admin(peer.uid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
+                if !crate::auth::is_admin(peer.uid, peer.pid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
                 IpcResponse::Ok
             }
             IpcRequest::Health => {
@@ -405,8 +409,16 @@ impl DaemonCore {
                 }
             }
             IpcRequest::ConfigShow => {
-                // Return a simple summary of daemon config
-                let cfg = format!("socket_path={}\nrules_count={}\npending_count={}\", self.socket_path, self.rules.lock().unwrap().len(), self.pending.lock().unwrap().len());
+                // Return a summary of effective daemon configuration (not a complete config dump)
+                let cfg = format!(
+                    "socket_path={}\nrules_count={}\npending_count={}\nevents_count={}\nmihomo_config={}\nebpf_attached={}",
+                    self.socket_path,
+                    self.rules.lock().unwrap().len(),
+                    self.pending.lock().unwrap().len(),
+                    self.events.lock().unwrap().len(),
+                    self.mihomo.config_path(),
+                    *self.ebpf_attached.lock().unwrap()
+                );
                 IpcResponse::Config(cfg)
             }
             IpcRequest::Logs { lines } => {
@@ -425,7 +437,8 @@ impl DaemonCore {
                     pending_loaded: self.pending.lock().unwrap().len(),
                     events_loaded: self.events.lock().unwrap().len(),
                     bpf_attached: *self.ebpf_attached.lock().unwrap(),
-                    firewall_reconciled: true,
+                    firewall_reconciled: *self.firewall_reconciled.lock().unwrap(),
+                    last_error: self.last_reconciliation_error.lock().unwrap().clone(),
                     mihomo_running: self.mihomo.status().running,
                 };
                 IpcResponse::Recovery(info)
@@ -458,7 +471,7 @@ impl DaemonCore {
                 }
             }
             IpcRequest::MihomoProxySelect { group, proxy } => {
-                if !is_admin(peer.uid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
+                if !crate::auth::is_admin(peer.uid, peer.pid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
                 match self.mihomo.select_proxy(&group, &proxy) {
                     Ok(_) => IpcResponse::Ok,
                     Err(e) => IpcResponse::Error { code: "MIHOMO".into(), message: e.to_string() },
@@ -471,7 +484,7 @@ impl DaemonCore {
                 }
             }
             IpcRequest::MihomoProviderUpdate { name } => {
-                if !is_admin(peer.uid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
+                if !crate::auth::is_admin(peer.uid, peer.pid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
                 match self.mihomo.update_provider(&name) {
                     Ok(_) => IpcResponse::Ok,
                     Err(e) => IpcResponse::Error { code: "MIHOMO".into(), message: e.to_string() },
@@ -552,14 +565,27 @@ impl DaemonCore {
     }
 
     pub fn reconcile_firewall(&self) -> Result<()> {
-        self.nft.ensure_base()?;
-        self.nft.remove_all_obsidian_rules()?;
-        for r in self.rules.lock().unwrap().iter() {
-            if r.enabled {
-                let _ = self.nft.apply_rule(r);
+        let result = (|| -> Result<()> {
+            self.nft.ensure_base()?;
+            self.nft.remove_all_obsidian_rules()?;
+            for r in self.rules.lock().unwrap().iter() {
+                if r.enabled {
+                    let _ = self.nft.apply_rule(r);
+                }
+            }
+            Ok(())
+        })();
+        match &result {
+            Ok(_) => {
+                *self.firewall_reconciled.lock().unwrap() = true;
+                *self.last_reconciliation_error.lock().unwrap() = None;
+            }
+            Err(e) => {
+                *self.firewall_reconciled.lock().unwrap() = false;
+                *self.last_reconciliation_error.lock().unwrap() = Some(e.to_string());
             }
         }
-        Ok(())
+        result
     }
 
     fn enf_idents_for_identity(&self, app: &obsidian_common::AppIdentity) -> Vec<EnfIdent> {
@@ -757,9 +783,6 @@ impl BpfEventHandler for DaemonCore {
 }
 
 
-fn is_admin(uid: u32) -> bool {
-    uid == 0
-}
 
 fn matches_filter(r: &FirewallRule, f: &RuleFilter) -> bool {
     if let Some(a) = f.action { if r.action != a { return false; } }

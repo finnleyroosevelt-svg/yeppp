@@ -11,22 +11,29 @@ impl NftablesManager {
     }
 
     pub fn ensure_base(&self) -> Result<()> {
-        // Create table if missing (idempotent)
+        // Create table if missing (idempotent - ignore if exists)
         let _ = Command::new("nft")
             .args(["add", "table", "inet", &self.table])
             .status();
-        // base chain for output filtering
+        // base chain for output filtering (ignore if exists)
         let _ = Command::new("nft")
             .args([
                 "add", "chain", "inet", &self.table, "output",
                 "{", "type", "filter", "hook", "output", "priority", "0", ";", "policy", "accept", ";", "}",
             ])
             .status();
-        // obsidian decisions chain
+        // obsidian decisions chain (ignore if exists)
         let _ = Command::new("nft")
             .args(["add", "chain", "inet", &self.table, "obsidian_output"])
             .status();
-        // jump from output to obsidian_output (idempotent: ignore errors if exists)
+        // Flush both chains to remove any stale/duplicate rules (idempotent rebuild)
+        let _ = Command::new("nft")
+            .args(["flush", "chain", "inet", &self.table, "output"])
+            .status();
+        let _ = Command::new("nft")
+            .args(["flush", "chain", "inet", &self.table, "obsidian_output"])
+            .status();
+        // jump from output to obsidian_output
         let _ = Command::new("nft")
             .args(["add", "rule", "inet", &self.table, "output", "jump", "obsidian_output"])
             .status();

@@ -234,6 +234,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 println!("events_loaded: {}", r.events_loaded);
                 println!("bpf_attached: {}", r.bpf_attached);
                 println!("firewall_reconciled: {}", r.firewall_reconciled);
+                if let Some(e) = &r.last_error { println!("last_error: {}", e); }
                 println!("mihomo_running: {}", r.mihomo_running);
             } else { print_resp(&resp, cli.json)?; }
         }

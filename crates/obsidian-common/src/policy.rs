@@ -211,6 +211,7 @@ pub struct RecoveryInfo {
     pub events_loaded: usize,
     pub bpf_attached: bool,
     pub firewall_reconciled: bool,
+    pub last_error: Option<String>,
     pub mihomo_running: bool,
 }
 

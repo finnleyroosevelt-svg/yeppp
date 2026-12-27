@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Obsidian</vendor>
+  <vendor_url>https://github.com/augmented-meringue/Linux</vendor_url>
+
+  <action id="org.obsidian.firewall.modify">
+    <description>Modify Obsidian firewall rules</description>
+    <message>Authentication is required to modify firewall rules</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.obsidian.firewall.approve">
+    <description>Approve application network access</description>
+    <message>Authentication is required to approve application network access</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.obsidian.firewall.deny">
+    <description>Deny application network access</description>
+    <message>Authentication is required to deny application network access</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.obsidian.firewall.recovery">
+    <description>Perform Obsidian firewall recovery</description>
+    <message>Authentication is required for recovery operations</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.obsidian.firewall.config">
+    <description>Modify Obsidian configuration</description>
+    <message>Authentication is required to modify configuration</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

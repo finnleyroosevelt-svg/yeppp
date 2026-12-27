@@ -14,8 +14,6 @@
 #endif
 
 #define MAX_PROC 16384
-#define TEST_DST_ADDR 0x010200C0u
-#define TEST_DST_PORT 18080
 
 struct proc_key {
     __u32 tgid;
@@ -293,12 +291,7 @@ int handle_connect_enforce(struct bpf_sock_addr *ctx)
         return 0;
     }
 
-    /* Policy scope is fixed to the test destination/port/protocol. */
-    if (!(ev.dst_addr == TEST_DST_ADDR && ev.dst_port == bpf_htons(TEST_DST_PORT))) {
-        ev.verdict = 0;
-        return 0;
-    }
-
+    /* General-purpose enforcement: policy applies to all destinations. */
     lookup_key = recorded;
     pol = (struct enf_policy *)bpf_map_lookup_elem(&policy_map, &lookup_key);
     if (!pol || !pol->allow) {
