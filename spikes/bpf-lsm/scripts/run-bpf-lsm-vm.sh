@@ -491,7 +491,7 @@ run_phase() {
             exit 1
         fi
         CURRENT_PHASE="$pass_name-analysis"
-        python3 "$ROOT/spikes/bpf-lsm/scripts/analyze.py" \
+        python3 "$ROOT/spikes/enforcement/scripts/analyze.py" \
             "$phase_art/pass${pass}" | tee "$phase_art/pass${pass}/analysis-run.log"
     done
 }
