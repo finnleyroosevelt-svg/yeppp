@@ -114,10 +114,11 @@ cp "$BUILD/X" "$BUILD/Y" "$BUILD/lifecycle" "$BUILD/pid_reuse" \
     "$BUILD/bench" "$BIN/"
 cp "$BUILD/prctl_spoof" "$BIN/Yspoof"
 cp "$BUILD/libevil.so" "$LIB/libevil.so"
+cp "$BUILD/libspoof.so" "$LIB/libspoof.so"
 chown -R root:root "$ROOT_OPT" "$BIN" "$LIB" "$CASES"
 chmod 0755 "$ROOT_OPT" "$BIN" "$LIB" "$CASES"
 chmod 0755 "$BIN"/*.so "$BIN"/* 2>/dev/null || true
-chmod 0644 "$LIB/libevil.so"
+chmod 0644 "$LIB/libevil.so" "$LIB/libspoof.so"
 chmod 0755 "$CASES"
 
 if runuser -u "$TEST_USER" -- test -w "$BIN" ||

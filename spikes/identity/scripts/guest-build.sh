@@ -39,8 +39,10 @@ gcc -O2 -Wall -Wextra -Werror -pthread "$SRC/src/lifecycle.c" \
     -o "$BUILD/lifecycle"
 gcc -O2 -Wall -Wextra -Werror "$SRC/src/pid_reuse.c" \
     -o "$BUILD/pid_reuse"
+gcc -shared -fPIC -O2 -Wall -Wextra -Werror "$SRC/src/spoof_helper.c" \
+    -o "$BUILD/libspoof.so"
 gcc -O2 -Wall -Wextra -Werror "$SRC/src/prctl_spoof.c" \
-    -o "$BUILD/prctl_spoof"
+    -o "$BUILD/prctl_spoof" -ldl
 gcc -O2 -Wall -Wextra -Werror "$SRC/src/ptrace_test.c" \
     -o "$BUILD/ptrace_test"
 gcc -O2 -Wall -Wextra -Werror -DROLE_SENDER "$SRC/src/sockpass.c" \
@@ -52,7 +54,7 @@ gcc -O2 -Wall -Wextra -Werror "$SRC/src/bench.c" \
 gcc -shared -fPIC -O2 -Wall -Wextra -Werror "$SRC/src/ldpreload_evil.c" \
     -o "$BUILD/libevil.so"
 chmod 0755 "$BUILD"/* 2>/dev/null || true
-chmod 0644 "$BUILD/libevil.so" "$BUILD"/*.bpf.o "$BUILD/vmlinux.h"
+chmod 0644 "$BUILD/libevil.so" "$BUILD/libspoof.so" "$BUILD"/*.bpf.o "$BUILD/vmlinux.h"
 echo "--- Built files ---"
 ls -l "$BUILD"
 file "$BUILD/identity_tracker.bpf.o" "$BUILD/lsm_probe.bpf.o" "$BUILD/X"

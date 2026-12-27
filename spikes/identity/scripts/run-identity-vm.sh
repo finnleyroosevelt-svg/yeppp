@@ -521,6 +521,18 @@ set -e
 cat "$ART/updated-kernel/install.log"
 if [ "$install_rc" -ne 0 ]; then
     echo "FATAL: updated kernel verification/install failed (rc=$install_rc)"
+    {
+        echo "install_rc=$install_rc"
+        if [ -f "$QEMU_PIDFILE" ] && kill -0 "$(cat "$QEMU_PIDFILE")" 2>/dev/null; then
+            echo "qemu_alive=yes"
+        else
+            echo "qemu_alive=no"
+        fi
+        guest_ssh 'uptime; free -m; df -h / /var/tmp; sudo dmesg | tail -80; sudo journalctl -b -n 80 --no-pager; ps -ef | head -40' \
+            2>&1 || echo "guest_reconnect_failed rc=$?"
+    } > "$ART/updated-kernel/install-failure-guest.log" 2>&1 || true
+    cat "$ART/updated-kernel/install-failure-guest.log" || true
+    tail -80 "$ART/env/qemu-console.log" 2>/dev/null || true
     exit 1
 fi
 guest_ssh 'sudo cat /var/tmp/obs-identity/update-kernel/rpm-checksig.txt' \

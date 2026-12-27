@@ -56,14 +56,19 @@ while IFS=$'\t' read -r name nevra filename url sha; do
 done < "$WORK/package-list.tsv"
 
 echo "--- Verifying RPM OpenPGP signatures against pinned Fedora key ---"
-rpm --dbpath "$WORK/rpmdb" --initdb
-gpg --batch --yes --dearmor --output "$WORK/fedora-44-primary.gpg" "$KEY"
-rpm --dbpath "$WORK/rpmdb" --import "$WORK/fedora-44-primary.gpg"
+echo "STEP=deearmor_key"
+timeout 60 gpg --batch --yes --dearmor --output "$WORK/fedora-44-primary.gpg" "$KEY"
+echo "STEP=rpmdb_init"
+timeout 60 rpm --dbpath "$WORK/rpmdb" --initdb
+echo "STEP=rpmdb_import"
+timeout 60 rpm --dbpath "$WORK/rpmdb" --import "$WORK/fedora-44-primary.gpg"
+echo "STEP=rpmchecksig"
 set +e
-rpmkeys --dbpath "$WORK/rpmdb" --checksig "$WORK/rpms"/*.rpm \
+timeout 180 rpmkeys --dbpath "$WORK/rpmdb" --checksig "$WORK/rpms"/*.rpm \
     > "$WORK/rpm-checksig.txt" 2>&1
 checksig_rc=$?
 set -e
+echo "STEP=rpmchecksig_done rc=$checksig_rc"
 cat "$WORK/rpm-checksig.txt"
 if [ "$checksig_rc" -ne 0 ] ||
     ! grep -q 'digests signatures OK' "$WORK/rpm-checksig.txt"; then
