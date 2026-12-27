@@ -99,18 +99,11 @@ static __always_inline void read_file_ident(struct file *f,
         out->dev = (__u64)BPF_CORE_READ(sb, s_dev);
         bpf_core_read(&out->uuid, sizeof(out->uuid), &sb->s_uuid);
         out->has_uuid = 1;
-        if (BPF_CORE_READ(sb, s_magic) == 0x9123683EULL) {
-            struct btrfs_inode *bi = (struct btrfs_inode *)(
-                (char *)inode - __builtin_offsetof(struct btrfs_inode, vfs_inode));
-            struct btrfs_root *root = NULL;
-            __u64 subvol = 0;
-            BPF_CORE_READ_INTO(&root, bi, root);
-            if (root) {
-                BPF_CORE_READ_INTO(&subvol, root, root_key.objectid);
-                out->subvol_id = subvol;
-                out->has_subvol = 1;
-            }
-        }
+        /* Btrfs subvolume extraction is intentionally omitted here: the required
+           types are not part of the portable BTF/vmlinux interface used by
+           CO-RE builds. dev/inode/generation/uuid remain sufficient for
+           identity matching. */
+        (void)sb;
     }
     *ok = 1;
 }
