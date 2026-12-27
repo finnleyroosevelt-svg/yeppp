@@ -10,7 +10,7 @@ bpftool btf dump file /sys/kernel/btf/vmlinux format c > "$BUILD/vmlinux.h"
 BPF_CFLAGS=(-g -O2 -target bpf -D__TARGET_ARCH_x86 -I"$BUILD" -I"$SRC/bpf")
 clang "${BPF_CFLAGS[@]}" -c "$SRC/bpf/enforcement_tracker.bpf.c" -o "$BUILD/enforcement_tracker.bpf.o"
 
-gcc -O2 -Wall -Wextra "$SRC/src/enforce_loader.c" -o "$BUILD/enforce_loader" -lbpf -lelf -lz
+gcc -O2 -Wall -Wextra -I"$SRC/bpf" "$SRC/src/enforce_loader.c" -o "$BUILD/enforce_loader" -lbpf -lelf -lz
 
 gcc -O2 -Wall -Wextra -Werror -DCLIENT_ID='"X"' "$REPO/tests/vm/src/test-client.c" -o "$BUILD/X"
 gcc -O2 -Wall -Wextra -Werror -DCLIENT_ID='"Y"' "$REPO/tests/vm/src/test-client.c" -o "$BUILD/Y"
