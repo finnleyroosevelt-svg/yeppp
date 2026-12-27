@@ -12,7 +12,7 @@ pub const ACTION_CONFIG_MODIFY: &str = "org.obsidian.firewall.config";
 /// Authorization strategy:
 /// 1. Root (uid == 0) is always authorized.
 /// 2. Otherwise, attempt Polkit authorization via `pkcheck` for the firewall admin action.
-/// 3. If pkcheck is unavailable, fall back to checking membership in the `wheel` group.
+/// 3. If pkcheck is unavailable, only root is authorized (fail-closed).
 ///
 /// Fails closed: if authorization cannot be established, returns false.
 pub fn is_admin(uid: u32, pid: u32) -> bool {
