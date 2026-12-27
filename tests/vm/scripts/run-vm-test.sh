@@ -572,7 +572,7 @@ start_server() {
 start_capture() {
     local pcap="$1" err="$2"
     rm -f "$pcap"
-    sudo tcpdump -i "$TAP" -U -n -s 0 -w "$pcap" \
+    sudo tcpdump --immediate-mode -i "$TAP" -U -n -s 0 -w "$pcap" \
         "host ${GUEST_IP} and host ${PEER_IP} and tcp port ${TEST_PORT}" \
         >/dev/null 2>"$err" &
     CAPTURE_PID=$!
@@ -614,6 +614,8 @@ run_control() {
     start_server "$dir/peer-server.log"
     start_capture "$dir/external-tap-capture.pcap" "$dir/tcpdump.err"
     run_clients "$dir"
+    # Let tcpdump drain and write the last packets before stopping it.
+    sleep 2
     stop_capture
     stop_server
 
