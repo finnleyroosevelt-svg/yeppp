@@ -508,7 +508,7 @@ if [ -n "$EXPECTED_UPDATED_KREL" ]; then
 CURRENT_PHASE="updated-kernel-install"
 echo "--- Installing pinned updated Fedora 44 kernel ---"
 set +e
-guest_ssh "sudo bash /opt/obsidian-lsm-enforcement/repo/spikes/bpf-lsm/scripts/guest-install-updated-kernel.sh '/opt/obsidian-lsm-enforcement/repo/spikes/bpf-lsm/config/kernel-update.lock.json' '/opt/obsidian-lsm-enforcement/repo/tests/vm/keys/fedora-44-primary.asc'" \
+guest_ssh "sudo bash /opt/obsidian-lsm-enforcement/repo/spikes/enforcement/scripts/guest-install-updated-kernel.sh '/opt/obsidian-lsm-enforcement/repo/spikes/enforcement/config/kernel-update.lock.json' '/opt/obsidian-lsm-enforcement/repo/tests/vm/keys/fedora-44-primary.asc'" \
     > "$ART/updated-kernel/install.log" 2>&1
 install_rc=$?
 set -e
