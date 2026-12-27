@@ -22,6 +22,7 @@ TYPES=(
     "1:tracepoint/sched_process_fork"
     "2:cgroup/connect4"
     "3:lsm/bprm_check_security"
+    "4:lsm.s/bprm_check_security"
 )
 HELPERS=(
     "1:get_current_task_btf"

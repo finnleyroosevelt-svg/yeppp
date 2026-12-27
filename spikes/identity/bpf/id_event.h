@@ -31,16 +31,20 @@ enum id_event_type {
 #define ID_F_UUID_PRESENT      (1u << 10)
 #define ID_F_LSM               (1u << 11)
 #define ID_F_BPRM_MATCH_STORED (1u << 12)
+#define ID_F_TASK_STORAGE_MATCH_MM (1u << 13)
+#define ID_F_SUBVOL_PRESENT    (1u << 14)
 
 struct id_ident {
     __u64 dev;
     __u64 ino;
+    __u64 subvol_id;
     __u32 generation;
     __u32 mode;
     __u64 size;
     __u8 uuid[ID_UUID_LEN];
     __u8 has_uuid;
-    __u8 pad[7];
+    __u8 has_subvol;
+    __u8 pad[6];
 };
 
 struct id_event {
@@ -54,6 +58,7 @@ struct id_event {
     struct id_ident bprm;
     struct id_ident mm;
     struct id_ident stored;
+    struct id_ident task_stored;
     struct id_ident pid_only;
     __u32 dst_addr;
     __u16 dst_port;

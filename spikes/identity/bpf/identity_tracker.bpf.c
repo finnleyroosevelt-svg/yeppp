@@ -17,11 +17,6 @@ struct proc_key {
     __u64 start_boottime;
 };
 
-struct inode_store_val {
-    __u64 count;
-    __u64 last_pid;
-};
-
 struct {
     __uint(type, BPF_MAP_TYPE_RINGBUF);
     __uint(max_entries, 1 << 20);
@@ -48,13 +43,6 @@ struct {
     __type(key, int);
     __type(value, struct id_ident);
 } task_ident SEC(".maps");
-
-struct {
-    __uint(type, BPF_MAP_TYPE_INODE_STORAGE);
-    __uint(map_flags, BPF_F_NO_PREALLOC);
-    __type(key, int);
-    __type(value, struct inode_store_val);
-} inode_ident SEC(".maps");
 
 struct fork_tp_ctx {
     __u64 common;
@@ -96,6 +84,18 @@ static __always_inline void read_file_ident(struct file *f,
         out->dev = (__u64)BPF_CORE_READ(sb, s_dev);
         bpf_core_read(&out->uuid, sizeof(out->uuid), &sb->s_uuid);
         out->has_uuid = 1;
+        if (BPF_CORE_READ(sb, s_magic) == 0x9123683EULL) {
+            struct btrfs_inode *bi = (struct btrfs_inode *)(
+                (char *)inode - __builtin_offsetof(struct btrfs_inode, vfs_inode));
+            struct btrfs_root *root = NULL;
+            __u64 subvol = 0;
+            BPF_CORE_READ_INTO(&root, bi, root);
+            if (root) {
+                BPF_CORE_READ_INTO(&subvol, root, root_key.objectid);
+                out->subvol_id = subvol;
+                out->has_subvol = 1;
+            }
+        }
     }
     *ok = 1;
 }
@@ -133,7 +133,6 @@ int handle_exec(struct bpf_raw_tracepoint_args *ctx)
     struct id_event ev = {};
     struct proc_key key = {};
     struct file *bf = NULL;
-    struct inode *bi = NULL;
     int bprm_ok = 0, mm_ok = 0;
     struct id_ident init = {};
 
@@ -160,33 +159,18 @@ int handle_exec(struct bpf_raw_tracepoint_args *ctx)
     if (mm_ok) {
         bpf_map_update_elem(&proc_ident, &key, &ev.mm, BPF_ANY);
         bpf_map_update_elem(&pid_only_ident, &ev.tgid, &ev.mm, BPF_ANY);
+        ev.stored = ev.mm;
+        ev.flags |= ID_F_STORED_MAP;
 
         init = ev.mm;
         struct id_ident *ts = (struct id_ident *)bpf_task_storage_get(
             &task_ident, task, &init, BPF_LOCAL_STORAGE_GET_F_CREATE);
         if (ts) {
             *ts = ev.mm;
-            ev.stored = *ts;
+            ev.task_stored = *ts;
             ev.flags |= ID_F_TASK_STORAGE;
-        }
-    }
-
-    /* Runtime inode storage experiment: count successful execs per inode. */
-    if (bprm_ok && bf) {
-        bi = BPF_CORE_READ(bf, f_inode);
-        if (bi) {
-            struct inode_store_val zero = {};
-            struct inode_store_val *iv =
-                (struct inode_store_val *)bpf_inode_storage_get(
-                    &inode_ident, bi, &zero, BPF_LOCAL_STORAGE_GET_F_CREATE);
-            if (iv) {
-                ev.extra = (__u32)iv->count;
-                if (iv->count > 0)
-                    ev.flags |= ID_F_INODE_EXISTING;
-                ev.flags |= ID_F_INODE_STORAGE;
-                iv->count++;
-                iv->last_pid = ev.pid;
-            }
+            if (ident_equal(ts, &ev.mm))
+                ev.flags |= ID_F_TASK_STORAGE_MATCH_MM;
         }
     }
 
@@ -204,7 +188,6 @@ int handle_fork_raw(struct bpf_raw_tracepoint_args *ctx)
     struct id_ident *ts;
     struct proc_key key = {};
     int ok = 0;
-    __u32 child_tgid, child_pid;
 
     if (!parent || !child)
         return 0;
@@ -219,9 +202,7 @@ int handle_fork_raw(struct bpf_raw_tracepoint_args *ctx)
     if (!ok)
         return 0;
 
-    child_pid = BPF_CORE_READ(child, pid);
-    child_tgid = BPF_CORE_READ(child, tgid);
-    key.tgid = child_tgid;
+    key.tgid = BPF_CORE_READ(child, tgid);
     key.start_boottime = BPF_CORE_READ(child, start_boottime);
     bpf_map_update_elem(&proc_ident, &key, &ident, BPF_ANY);
 
@@ -230,7 +211,6 @@ int handle_fork_raw(struct bpf_raw_tracepoint_args *ctx)
         &task_ident, child, &init, BPF_LOCAL_STORAGE_GET_F_CREATE);
     if (child_ts)
         *child_ts = ident;
-    (void)child_pid;
     return 0;
 }
 
@@ -255,6 +235,7 @@ int handle_fork_tp(struct fork_tp_ctx *ctx)
             &task_ident, task, &ident, 0);
         if (ts) {
             ev.stored = *ts;
+            ev.task_stored = *ts;
             ev.flags |= ID_F_TASK_STORAGE | ID_F_STORED_MAP;
             ok = 1;
         }
@@ -297,12 +278,14 @@ int handle_exit(void *ctx)
             ev.flags |= ID_F_STORED_MATCH_MM;
     }
     if (task) {
+        struct id_ident init = {};
         ts = (struct id_ident *)bpf_task_storage_get(
-            &task_ident, task, &ev.pid_only, 0);
+            &task_ident, task, &init, 0);
         if (ts) {
+            ev.task_stored = *ts;
             ev.flags |= ID_F_TASK_STORAGE;
             if (ok && ident_equal(ts, &ev.mm))
-                ev.flags |= ID_F_STORED_MATCH_MM;
+                ev.flags |= ID_F_TASK_STORAGE_MATCH_MM;
         }
     }
 
@@ -350,6 +333,7 @@ int handle_connect_task(struct bpf_sock_addr *ctx)
     struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
     int ok = 0;
     struct id_ident *stored;
+    struct task_struct *stable_task = task;
 
     fill_connect_base(&ev, ctx);
     if (task)
@@ -373,6 +357,18 @@ int handle_connect_task(struct bpf_sock_addr *ctx)
     if ((ev.flags & ID_F_PID_ONLY) && ok &&
         ident_equal(&ev.pid_only, &ev.mm))
         ev.flags |= ID_F_PID_ONLY_MATCH_MM;
+
+    if (task) {
+        struct id_ident init = {};
+        struct id_ident *ts = (struct id_ident *)bpf_task_storage_get(
+            &task_ident, stable_task, &init, 0);
+        if (ts) {
+            ev.task_stored = *ts;
+            ev.flags |= ID_F_TASK_STORAGE;
+            if (ok && ident_equal(ts, &ev.mm))
+                ev.flags |= ID_F_TASK_STORAGE_MATCH_MM;
+        }
+    }
 
     bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
     return 1; /* observation only: allow */

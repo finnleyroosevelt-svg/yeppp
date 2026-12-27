@@ -24,6 +24,8 @@ FLAG_NAMES = {
     "ID_F_INODE_EXISTING": 1 << 9,
     "ID_F_LSM": 1 << 11,
     "ID_F_BPRM_MATCH_STORED": 1 << 12,
+    "ID_F_TASK_STORAGE_MATCH_MM": 1 << 13,
+    "ID_F_SUBVOL_PRESENT": 1 << 14,
 }
 
 
@@ -33,6 +35,7 @@ def ident_key(ident):
     return (
         ident.get("dev"),
         ident.get("ino"),
+        ident.get("subvol_id"),
         ident.get("generation"),
         ident.get("uuid"),
     )
@@ -43,7 +46,8 @@ def ident_short(ident):
         return "none"
     return (
         f"dev={ident.get('dev')} (0x{int(ident.get('dev', 0)):x}) "
-        f"ino={ident.get('ino')} gen={ident.get('generation')} "
+        f"ino={ident.get('ino')} subvol={ident.get('subvol_id')} "
+        f"gen={ident.get('generation')} "
         f"uuid={ident.get('uuid', '')[:16]}..."
     )
 
@@ -180,6 +184,7 @@ def main():
     by_pid = defaultdict(list)
     for ev in events:
         by_pid[ev.get("pid")].append(ev)
+    lsm_events = [e for e in events if e.get("origin") == "lsm"]
 
     # Build per-case observation rows.
     case_rows = []
@@ -206,11 +211,22 @@ def main():
         mm_exec = exec_ev.get("mm") if exec_ev else None
         mm_conn = conn_ev.get("mm") if conn_ev else None
         stored = conn_ev.get("stored") if conn_ev else None
+        task_stored = conn_ev.get("task_stored") if conn_ev else None
         pid_only = conn_ev.get("pid_only") if conn_ev else None
+        lsm_evs = [e for e in lsm_events if e.get("pid") == pid]
+        lsm_ev = None
+        if mm_exec:
+            matching = [e for e in lsm_evs
+                        if e.get("bprm") and ident_key(e.get("bprm")) == ident_key(mm_exec)]
+            if matching:
+                lsm_ev = matching[-1]
+        if lsm_ev is None and lsm_evs:
+            lsm_ev = lsm_evs[-1]
         keys = {
             "dev+ino": f"{mm_conn.get('dev') if mm_conn else None}:{mm_conn.get('ino') if mm_conn else None}",
             "dev+ino+gen": f"{mm_conn.get('dev') if mm_conn else None}:{mm_conn.get('ino') if mm_conn else None}:{mm_conn.get('generation') if mm_conn else None}",
-            "uuid+ino+gen": f"{mm_conn.get('uuid') if mm_conn else None}:{mm_conn.get('ino') if mm_conn else None}:{mm_conn.get('generation') if mm_conn else None}",
+            "dev+subvol+ino": f"{mm_conn.get('dev') if mm_conn else None}:{mm_conn.get('subvol_id') if mm_conn else None}:{mm_conn.get('ino') if mm_conn else None}",
+            "uuid+subvol+ino+gen": f"{mm_conn.get('uuid') if mm_conn else None}:{mm_conn.get('subvol_id') if mm_conn else None}:{mm_conn.get('ino') if mm_conn else None}:{mm_conn.get('generation') if mm_conn else None}",
         }
         case_rows.append({
             "case_id": cid,
@@ -226,18 +242,25 @@ def main():
             "connect_observed": bool(conn_ev),
             "connect_mm": mm_conn,
             "connect_stored": stored,
+            "connect_task_stored": task_stored,
             "connect_pid_only": pid_only,
             "bprm_match_mm": bool(exec_ev and (exec_ev.get("bprm_match_mm"))),
             "stored_match_mm": bool(conn_ev and (conn_ev.get("stored_match_mm"))),
+            "task_storage_match_mm": bool(conn_ev and conn_ev.get("task_storage") and
+                                         conn_ev.get("task_storage_match_mm")),
             "pid_only_match_mm": bool(conn_ev and (conn_ev.get("pid_only_match_mm"))),
+            "lsm_bprm": lsm_ev.get("bprm") if lsm_ev else None,
+            "lsm_bprm_match_exec": bool(lsm_ev and mm_exec and
+                                        ident_key(lsm_ev.get("bprm")) == ident_key(mm_exec)),
             "flags": (conn_ev.get("flags") if conn_ev else None),
             "candidate_keys": keys,
             "storage": {
                 "task_storage_flag": bool(exec_ev and exec_ev.get("task_storage")),
+                "connect_task_storage_flag": bool(conn_ev and conn_ev.get("task_storage")),
                 "stored_map_flag": bool(conn_ev and conn_ev.get("stored_map")),
-                "inode_storage_flag": bool(exec_ev and exec_ev.get("inode_storage")),
-                "inode_existing": bool(exec_ev and exec_ev.get("inode_existing")),
-                "inode_count_before": exec_ev.get("extra") if exec_ev else None,
+                "inode_storage_flag": bool(lsm_ev and lsm_ev.get("inode_storage")),
+                "inode_existing": bool(lsm_ev and lsm_ev.get("inode_existing")),
+                "inode_count_before": lsm_ev.get("extra") if lsm_ev else None,
             },
         })
 
@@ -257,6 +280,22 @@ def main():
         conn_ev = target_conns[-1] if target_conns else (conn_evs[-1] if conn_evs else None)
         exec_ev = exec_evs[-1] if exec_evs else None
         mm_conn = conn_ev.get("mm") if conn_ev else None
+        mm_exec = exec_ev.get("mm") if exec_ev else None
+        lsm_evs = [e for e in lsm_events if e.get("pid") == pid]
+        lsm_ev = None
+        if mm_exec:
+            matching = [e for e in lsm_evs
+                        if e.get("bprm") and ident_key(e.get("bprm")) == ident_key(mm_exec)]
+            if matching:
+                lsm_ev = matching[-1]
+        if lsm_ev is None and lsm_evs:
+            lsm_ev = lsm_evs[-1]
+        keys = {
+            "dev+ino": f"{mm_conn.get('dev') if mm_conn else None}:{mm_conn.get('ino') if mm_conn else None}",
+            "dev+ino+gen": f"{mm_conn.get('dev') if mm_conn else None}:{mm_conn.get('ino') if mm_conn else None}:{mm_conn.get('generation') if mm_conn else None}",
+            "dev+subvol+ino": f"{mm_conn.get('dev') if mm_conn else None}:{mm_conn.get('subvol_id') if mm_conn else None}:{mm_conn.get('ino') if mm_conn else None}",
+            "uuid+subvol+ino+gen": f"{mm_conn.get('uuid') if mm_conn else None}:{mm_conn.get('subvol_id') if mm_conn else None}:{mm_conn.get('ino') if mm_conn else None}:{mm_conn.get('generation') if mm_conn else None}",
+        }
         case_rows.append({
             "case_id": cid,
             "path": info.get("exe"),
@@ -267,26 +306,29 @@ def main():
             "userspace_stat": "see-log",
             "exec_observed": bool(exec_ev),
             "exec_bprm": exec_ev.get("bprm") if exec_ev else None,
-            "exec_mm": exec_ev.get("mm") if exec_ev else None,
+            "exec_mm": mm_exec,
             "connect_observed": bool(conn_ev),
             "connect_mm": mm_conn,
             "connect_stored": conn_ev.get("stored") if conn_ev else None,
+            "connect_task_stored": conn_ev.get("task_stored") if conn_ev else None,
             "connect_pid_only": conn_ev.get("pid_only") if conn_ev else None,
             "bprm_match_mm": bool(exec_ev and exec_ev.get("bprm_match_mm")),
             "stored_match_mm": bool(conn_ev and conn_ev.get("stored_match_mm")),
+            "task_storage_match_mm": bool(conn_ev and conn_ev.get("task_storage") and
+                                         conn_ev.get("task_storage_match_mm")),
             "pid_only_match_mm": bool(conn_ev and conn_ev.get("pid_only_match_mm")),
+            "lsm_bprm": lsm_ev.get("bprm") if lsm_ev else None,
+            "lsm_bprm_match_exec": bool(lsm_ev and mm_exec and
+                                        ident_key(lsm_ev.get("bprm")) == ident_key(mm_exec)),
             "flags": conn_ev.get("flags") if conn_ev else None,
-            "candidate_keys": {
-                "dev+ino": f"{mm_conn.get('dev') if mm_conn else None}:{mm_conn.get('ino') if mm_conn else None}",
-                "dev+ino+gen": f"{mm_conn.get('dev') if mm_conn else None}:{mm_conn.get('ino') if mm_conn else None}:{mm_conn.get('generation') if mm_conn else None}",
-                "uuid+ino+gen": f"{mm_conn.get('uuid') if mm_conn else None}:{mm_conn.get('ino') if mm_conn else None}:{mm_conn.get('generation') if mm_conn else None}",
-            },
+            "candidate_keys": keys,
             "storage": {
                 "task_storage_flag": bool(exec_ev and exec_ev.get("task_storage")),
+                "connect_task_storage_flag": bool(conn_ev and conn_ev.get("task_storage")),
                 "stored_map_flag": bool(conn_ev and conn_ev.get("stored_map")),
-                "inode_storage_flag": bool(exec_ev and exec_ev.get("inode_storage")),
-                "inode_existing": bool(exec_ev and exec_ev.get("inode_existing")),
-                "inode_count_before": exec_ev.get("extra") if exec_ev else None,
+                "inode_storage_flag": bool(lsm_ev and lsm_ev.get("inode_storage")),
+                "inode_existing": bool(lsm_ev and lsm_ev.get("inode_existing")),
+                "inode_count_before": lsm_ev.get("extra") if lsm_ev else None,
             },
         })
 
@@ -357,12 +399,22 @@ def main():
             and btrfs_x["connect_mm"].get("ino") == btrfs_y["connect_mm"].get("ino")
         )
         gen_diff = btrfs_x["connect_mm"].get("generation") != btrfs_y["connect_mm"].get("generation")
+        subvol_diff = (
+            btrfs_x["connect_mm"].get("subvol_id") != btrfs_y["connect_mm"].get("subvol_id")
+        )
         checks.append({
             "check": "Btrfs subvolume inode collision attempted",
             "expected": "same inode in different subvolumes",
             "observed": "same dev+ino" if dev_ino_same else "different dev or ino",
-            "pass": dev_ino_same,
+            "pass": dev_ino_same and subvol_diff,
             "generation_differs": gen_diff,
+            "kernel_subvol_ids": [btrfs_x["connect_mm"].get("subvol_id"),
+                                  btrfs_y["connect_mm"].get("subvol_id")],
+            "kernel_subvol_ids_differ": subvol_diff,
+            "candidate_dev_ino_distinguishes": not dev_ino_same,
+            "candidate_dev_ino_gen_distinguishes": not (dev_ino_same and not gen_diff),
+            "candidate_dev_subvol_ino_distinguishes": not dev_ino_same or subvol_diff,
+            "candidate_uuid_subvol_ino_gen_distinguishes": True if subvol_diff else (not dev_ino_same or gen_diff),
         })
     else:
         checks.append({"check": "Btrfs subvolume inode collision", "pass": False,
@@ -395,6 +447,13 @@ def main():
                         for t in sorted({e.get("type") for e in events})},
         "observer_status": obs_status,
         "event_pid_count": len(by_pid),
+        "lsm_event_count": len(lsm_events),
+        "lsm_inode_storage_events": [
+            {"pid": e.get("pid"), "comm": e.get("comm"),
+             "bprm": e.get("bprm"), "inode_storage": e.get("inode_storage"),
+             "inode_existing": e.get("inode_existing"), "count_before": e.get("extra")}
+            for e in lsm_events if e.get("type") == "lsm_bprm"
+        ],
         "case_count": len(case_rows),
         "checks": checks,
         "spoofing": spoof_summary,
@@ -425,7 +484,7 @@ def main():
         f.write("\n")
 
     with open(os.path.join(d, "case-observations.tsv"), "w") as f:
-        f.write("case_id\tpid\trc\texec_bprm_ino\texec_mm_ino\tconnect_mm_ino\tconnect_gen\tstored_ino\tpid_only_ino\tbprm_match_mm\tstored_match_mm\tinode_count_before\tproc_exe\n")
+        f.write("case_id\tpid\trc\texec_bprm_ino\texec_mm_ino\tconnect_mm_ino\tconnect_gen\tsubvol_id\tstored_ino\ttask_stored_ino\tpid_only_ino\tbprm_match_mm\tstored_match_mm\ttask_storage_match_mm\tlsm_match_exec\tinode_storage\tinode_count_before\tproc_exe\n")
         for r in case_rows:
             def ino(i):
                 return i.get("ino") if i else "none"
@@ -434,8 +493,12 @@ def main():
                 ino(r["exec_bprm"]), ino(r["exec_mm"]),
                 ino(r["connect_mm"]),
                 r["connect_mm"].get("generation") if r["connect_mm"] else "none",
-                ino(r["connect_stored"]), ino(r["connect_pid_only"]),
+                r["connect_mm"].get("subvol_id") if r["connect_mm"] else "none",
+                ino(r["connect_stored"]), ino(r["connect_task_stored"]),
+                ino(r["connect_pid_only"]),
                 r["bprm_match_mm"], r["stored_match_mm"],
+                r["task_storage_match_mm"], r["lsm_bprm_match_exec"],
+                r["storage"]["inode_storage_flag"],
                 r["storage"]["inode_count_before"], r["proc_exe"],
             ]) + "\n")
 
@@ -458,6 +521,8 @@ def main():
                 f"  {r['case_id']}: pid={r['pid']} exec_bprm={ident_short(r['exec_bprm'])} "
                 f"exec_mm={ident_short(r['exec_mm'])} connect_mm={ident_short(r['connect_mm'])} "
                 f"stored={ident_short(r['connect_stored'])} match_stored={r['stored_match_mm']} "
+                f"task_stored={ident_short(r['connect_task_stored'])} match_task={r['task_storage_match_mm']} "
+                f"lsm={ident_short(r['lsm_bprm'])} lsm_match={r['lsm_bprm_match_exec']} "
                 f"inode_count_before={r['storage']['inode_count_before']}"
             )
         else:

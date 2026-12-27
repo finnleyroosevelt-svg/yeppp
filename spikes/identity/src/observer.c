@@ -45,10 +45,13 @@ static void json_ident(FILE *f, const struct id_ident *id)
 {
     fprintf(f,
             "{\"dev\":%llu,\"dev_hex\":\"0x%llx\",\"ino\":%llu,"
+            "\"subvol_id\":%llu,\"has_subvol\":%u,"
             "\"generation\":%u,\"mode\":%u,\"size\":%llu,"
             "\"has_uuid\":%u,\"uuid\":\"",
             (unsigned long long)id->dev, (unsigned long long)id->dev,
-            (unsigned long long)id->ino, id->generation, id->mode,
+            (unsigned long long)id->ino,
+            (unsigned long long)id->subvol_id, id->has_subvol,
+            id->generation, id->mode,
             (unsigned long long)id->size, id->has_uuid);
     for (int i = 0; i < ID_UUID_LEN; i++)
         fprintf(f, "%02x", id->uuid[i]);
@@ -103,14 +106,18 @@ static int handle_event(void *ctx, void *data, size_t len)
     json_ident(pc->out, &ev->mm);
     fprintf(pc->out, ",\"stored\":");
     json_ident(pc->out, &ev->stored);
+    fprintf(pc->out, ",\"task_stored\":");
+    json_ident(pc->out, &ev->task_stored);
     fprintf(pc->out, ",\"pid_only\":");
     json_ident(pc->out, &ev->pid_only);
     fprintf(pc->out,
             ",\"bprm_present\":%u,\"mm_present\":%u,"
             "\"stored_map\":%u,\"bprm_match_mm\":%u,"
             "\"stored_match_mm\":%u,\"task_storage\":%u,"
+            "\"task_storage_match_mm\":%u,"
             "\"pid_only_present\":%u,\"pid_only_match_mm\":%u,"
             "\"inode_storage\":%u,\"inode_existing\":%u,"
+            "\"subvol_present\":%u,"
             "\"dst_addr\":\"%s\",\"dst_port\":%u,\"family\":%u,"
             "\"extra\":%u,\"err\":%d}\n",
             !!(ev->flags & ID_F_BPRM_PRESENT),
@@ -119,10 +126,12 @@ static int handle_event(void *ctx, void *data, size_t len)
             !!(ev->flags & ID_F_BPRM_MATCH_MM),
             !!(ev->flags & ID_F_STORED_MATCH_MM),
             !!(ev->flags & ID_F_TASK_STORAGE),
+            !!(ev->flags & ID_F_TASK_STORAGE_MATCH_MM),
             !!(ev->flags & ID_F_PID_ONLY),
             !!(ev->flags & ID_F_PID_ONLY_MATCH_MM),
             !!(ev->flags & ID_F_INODE_STORAGE),
             !!(ev->flags & ID_F_INODE_EXISTING),
+            !!(ev->flags & ID_F_SUBVOL_PRESENT),
             addr, (unsigned)ntohs(ev->dst_port), ev->family,
             ev->extra, ev->err);
     fflush(pc->out);
