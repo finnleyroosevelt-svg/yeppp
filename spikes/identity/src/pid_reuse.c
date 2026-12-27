@@ -59,6 +59,7 @@ int main(int argc, char **argv)
     const char *prefix = argv[3];
     const char *old_exec = argv[4];
     const char *new_exec = argv[5];
+    (void)new_exec; /* new process deliberately does not exec */
     uid_t uid = (uid_t)strtoul(argv[6], NULL, 10);
     gid_t gid = (gid_t)strtoul(argv[7], NULL, 10);
 
