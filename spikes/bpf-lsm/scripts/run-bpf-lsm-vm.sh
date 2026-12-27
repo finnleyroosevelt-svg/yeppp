@@ -428,9 +428,8 @@ echo "BTRFS_TEST_DEVICE=$btrfs_dev" | tee -a "$ART/env/kernel-versions.txt"
 # ---------------------------------------------------------------------------
 CURRENT_PHASE="guest-source-copy"
 tar -C "$ROOT" -czf - \
-    spikes/bpf-lsm \
-    tests/vm/keys \
-    tests/vm/images |
+    spikes \
+    tests/vm |
     guest_ssh 'sudo rm -rf /opt/obsidian-lsm-enforcement/repo && sudo mkdir -p /opt/obsidian-lsm-enforcement/repo && sudo tar -C /opt/obsidian-lsm-enforcement/repo -xzf - && sudo chown -R root:root /opt/obsidian-lsm-enforcement/repo'
 echo "Copied experimental sources to guest /opt/obsidian-lsm-enforcement/repo"
 
