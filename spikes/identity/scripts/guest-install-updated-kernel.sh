@@ -87,6 +87,11 @@ import json, sys
 print(json.load(open(sys.argv[1]))["kernel_release"])
 PY
 )"
+echo "--- existing base BLS entries ---"
+ls -l /boot/loader/entries || true
+cat /boot/loader/entries/*6.19*.conf 2>/dev/null || true
+echo "--- existing files ---"
+ls -l /boot/vmlinuz-* /boot/initramfs-* 2>/dev/null || true
 echo "Kernel release from RPM: $KREL"
 echo "Pinned kernel release:   $LOCK_KREL"
 if [ "$KREL" != "$LOCK_KREL" ]; then
