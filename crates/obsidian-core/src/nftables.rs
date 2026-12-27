@@ -15,22 +15,26 @@ impl NftablesManager {
         let _ = Command::new("nft")
             .args(["add", "table", "inet", &self.table])
             .status();
-        // base chain for output filtering with low priority hook
+        // base chain for output filtering
         let _ = Command::new("nft")
             .args([
                 "add", "chain", "inet", &self.table, "output",
                 "{", "type", "filter", "hook", "output", "priority", "0", ";", "policy", "accept", ";", "}",
             ])
             .status();
-        // chain for obsidian decisions
+        // obsidian decisions chain
         let _ = Command::new("nft")
             .args(["add", "chain", "inet", &self.table, "obsidian_output"])
             .status();
-        // jump from output to obsidian_output
+        // jump from output to obsidian_output (idempotent: ignore errors if exists)
         let _ = Command::new("nft")
             .args(["add", "rule", "inet", &self.table, "output", "jump", "obsidian_output"])
             .status();
-        // default deny rule at end of obsidian_output (drop unknown)
+        // Allow loopback traffic
+        let _ = Command::new("nft")
+            .args(["add", "rule", "inet", &self.table, "obsidian_output", "oifname", "lo", "accept"])
+            .status();
+        // default deny rule at end
         let _ = Command::new("nft")
             .args(["add", "rule", "inet", &self.table, "obsidian_output", "drop"])
             .status();
@@ -38,16 +42,12 @@ impl NftablesManager {
     }
 
     pub fn apply_rule(&self, rule: &FirewallRule) -> Result<()> {
-        // Build a match + verdict. Insert before the final drop by using position? We'll add allow/drop rules.
-        // For simplicity, add rule to obsidian_output chain. Ordering: allow rules first.
         let mut args: Vec<String> = vec![
             "add".into(), "rule".into(), "inet".into(), self.table.clone(), "obsidian_output".into(),
         ];
-        // uid match
         if let Some(uid) = rule.uid {
             args.extend(["meta", "skuid", &uid.to_string()].iter().map(|s| s.to_string()));
         }
-        // protocol
         if let Some(p) = rule.protocol {
             let proto = match p {
                 Protocol::Tcp => "tcp",
@@ -57,7 +57,6 @@ impl NftablesManager {
             };
             args.extend(["meta", "l4proto", proto].iter().map(|s| s.to_string()));
         }
-        // destination
         if let Some(dst) = &rule.dst {
             match dst.family {
                 AddressFamily::V4 => {
@@ -71,8 +70,6 @@ impl NftablesManager {
         if let Some(port) = rule.port {
             args.extend(["th", "dport", &port.to_string()].iter().map(|s| s.to_string()));
         }
-        // mark-based app id (if present) - skip for now
-        // verdict
         let verdict = match rule.action {
             RuleAction::Allow => "accept",
             RuleAction::Deny => "drop",
@@ -86,9 +83,12 @@ impl NftablesManager {
     }
 
     pub fn remove_all_obsidian_rules(&self) -> Result<()> {
-        // Flush only obsidian_output chain, then re-add drop
         let _ = Command::new("nft")
             .args(["flush", "chain", "inet", &self.table, "obsidian_output"])
+            .status();
+        // Re-add loopback allow and default drop
+        let _ = Command::new("nft")
+            .args(["add", "rule", "inet", &self.table, "obsidian_output", "oifname", "lo", "accept"])
             .status();
         let _ = Command::new("nft")
             .args(["add", "rule", "inet", &self.table, "obsidian_output", "drop"])

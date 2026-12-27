@@ -345,6 +345,150 @@ impl DaemonCore {
                 if !is_admin(peer.uid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
                 IpcResponse::Ok
             }
+            IpcRequest::Health => {
+                IpcResponse::Health(self.status())
+            }
+            IpcRequest::FirewallStatus => {
+                let tables = self.nft.list_tables().unwrap_or_default();
+                let present = tables.iter().any(|t| t.contains("obsidian"));
+                let info = obsidian_common::FirewallStatusInfo {
+                    backend: "nftables".to_string(),
+                    tables,
+                    obsidian_table_present: present,
+                    rules_count: self.rules.lock().unwrap().len(),
+                    default_policy: "drop".to_string(),
+                };
+                IpcResponse::FirewallStatus(info)
+            }
+            IpcRequest::EnforcementStatus => {
+                let idents = self.bpf_identities.lock().unwrap().len();
+                let info = obsidian_common::EnforcementStatusInfo {
+                    ebpf_attached: *self.ebpf_attached.lock().unwrap(),
+                    bpf_loaded: self.bpf.lock().unwrap().as_ref().map(|m| m.loaded()).unwrap_or(false),
+                    ringbuf_drops: *self.ringbuf_drops.lock().unwrap(),
+                    identities_tracked: idents,
+                    pending_count: self.pending.lock().unwrap().len(),
+                };
+                IpcResponse::EnforcementStatus(info)
+            }
+            IpcRequest::AppsList => {
+                // Best-effort: list from recent events
+                let mut apps: Vec<obsidian_common::AppEntry> = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+                for ev in self.events.lock().unwrap().iter() {
+                    let key = (ev.pid, ev.comm.clone());
+                    if seen.insert(key) {
+                        apps.push(obsidian_common::AppEntry {
+                            pid: ev.pid,
+                            comm: ev.comm.clone(),
+                            uid: ev.uid,
+                            identity: ev.identity.clone(),
+                            verified: ev.identity_verified,
+                        });
+                    }
+                }
+                IpcResponse::Apps(apps)
+            }
+            IpcRequest::AppIdentify { pid } => {
+                match identity_resolver::resolve_process(pid) {
+                    Ok(p) => {
+                        let app = identity_resolver::identity_from_process(&p);
+                        IpcResponse::App(obsidian_common::AppEntry {
+                            pid: p.pid,
+                            comm: p.comm.clone(),
+                            uid: p.uid,
+                            identity: Some(app),
+                            verified: true,
+                        })
+                    }
+                    Err(e) => IpcResponse::Error { code: "NOT_FOUND".into(), message: e.to_string() },
+                }
+            }
+            IpcRequest::ConfigShow => {
+                // Return a simple summary of daemon config
+                let cfg = format!("socket_path={}\nrules_count={}\npending_count={}\", self.socket_path, self.rules.lock().unwrap().len(), self.pending.lock().unwrap().len());
+                IpcResponse::Config(cfg)
+            }
+            IpcRequest::Logs { lines } => {
+                // Return recent events as log lines
+                let events = self.events.lock().unwrap();
+                let mut out: Vec<String> = Vec::new();
+                for e in events.iter().rev().take(lines) {
+                    out.push(format!("{} {} {} -> {}:{} {:?}", e.timestamp, e.comm, e.pid, e.dst.addr, e.dst.port, e.verdict));
+                }
+                out.reverse();
+                IpcResponse::Logs(out)
+            }
+            IpcRequest::Recovery => {
+                let info = obsidian_common::RecoveryInfo {
+                    rules_loaded: self.rules.lock().unwrap().len(),
+                    pending_loaded: self.pending.lock().unwrap().len(),
+                    events_loaded: self.events.lock().unwrap().len(),
+                    bpf_attached: *self.ebpf_attached.lock().unwrap(),
+                    firewall_reconciled: true,
+                    mihomo_running: self.mihomo.status().running,
+                };
+                IpcResponse::Recovery(info)
+            }
+            IpcRequest::MihomoValidate => {
+                let valid = self.mihomo.validate_config().unwrap_or(false);
+                let msg = if valid { "config valid".to_string() } else { "config invalid or missing".to_string() };
+                IpcResponse::MihomoValidation { valid, message: msg }
+            }
+            IpcRequest::MihomoVersion => {
+                IpcResponse::MihomoVersion(self.mihomo.version().unwrap_or_else(|| "unknown".into()))
+            }
+            IpcRequest::MihomoHealth => {
+                let s = self.mihomo.status();
+                let ctrl = self.mihomo.controller_reachable();
+                let info = obsidian_common::MihomoHealthInfo {
+                    running: s.running,
+                    pid: s.pid,
+                    version: s.version.clone(),
+                    restarts: s.restarts,
+                    last_error: s.last_error.clone(),
+                    external_controller_reachable: ctrl,
+                };
+                IpcResponse::MihomoHealth(info)
+            }
+            IpcRequest::MihomoProxyGroups => {
+                match self.mihomo.proxy_groups() {
+                    Ok(g) => IpcResponse::MihomoProxyGroups(g),
+                    Err(e) => IpcResponse::Error { code: "MIHOMO".into(), message: e.to_string() },
+                }
+            }
+            IpcRequest::MihomoProxySelect { group, proxy } => {
+                if !is_admin(peer.uid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
+                match self.mihomo.select_proxy(&group, &proxy) {
+                    Ok(_) => IpcResponse::Ok,
+                    Err(e) => IpcResponse::Error { code: "MIHOMO".into(), message: e.to_string() },
+                }
+            }
+            IpcRequest::MihomoProviders => {
+                match self.mihomo.providers() {
+                    Ok(p) => IpcResponse::MihomoProviders(p),
+                    Err(e) => IpcResponse::Error { code: "MIHOMO".into(), message: e.to_string() },
+                }
+            }
+            IpcRequest::MihomoProviderUpdate { name } => {
+                if !is_admin(peer.uid) { return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() }; }
+                match self.mihomo.update_provider(&name) {
+                    Ok(_) => IpcResponse::Ok,
+                    Err(e) => IpcResponse::Error { code: "MIHOMO".into(), message: e.to_string() },
+                }
+            }
+            IpcRequest::MihomoDns => {
+                match self.mihomo.dns_info() {
+                    Ok(d) => IpcResponse::MihomoDns(d),
+                    Err(e) => IpcResponse::Error { code: "MIHOMO".into(), message: e.to_string() },
+                }
+            }
+            IpcRequest::MihomoTun => {
+                match self.mihomo.tun_info() {
+                    Ok(t) => IpcResponse::MihomoTun(t),
+                    Err(e) => IpcResponse::Error { code: "MIHOMO".into(), message: e.to_string() },
+                }
+            }
         }
     }
 

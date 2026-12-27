@@ -69,11 +69,19 @@ fn read_tgid(proc_path: &PathBuf) -> Option<u32> {
 }
 
 fn read_cgroup_id(proc_path: &PathBuf) -> Option<u64> {
-    // Use inode of /proc/pid/cgroup? Simpler: read cgroup file and hash. Better: stat /proc/pid/ns/cgroup? 
-    // We approximate with the cgroup path's inode of the process's cgroup v2.
-    let _ = proc_path;
-    // Try to get cgroup id via /proc/pid/cgroup parse (not a real id). Return 0 placeholder.
-    Some(0)
+    // Best-effort: use the device/inode of the cgroup v2 mount point for this process.
+    // Parse /proc/pid/cgroup to obtain the cgroup path, then stat it.
+    let cgroup_file = fs::read_to_string(proc_path.join("cgroup")).ok()?;
+    // v2 format: "0::/path"
+    let path = cgroup_file.lines().next()?.splitn(3, ':').nth(2)?.trim();
+    if path.is_empty() {
+        return Some(0);
+    }
+    // Stat the cgroup directory under the v2 mount.
+    let full = std::path::Path::new("/sys/fs/cgroup").join(path.trim_start_matches('/'));
+    let meta = fs::metadata(full).ok()?;
+    use std::os::unix::fs::MetadataExt;
+    Some(meta.ino())
 }
 
 fn resolve_executable(proc_path: &PathBuf) -> Result<ExecutableIdentity> {
@@ -83,7 +91,7 @@ fn resolve_executable(proc_path: &PathBuf) -> Result<ExecutableIdentity> {
     let (device, inode) = file_ids(&real_path).unwrap_or((0, 0));
     // fingerprint hash (optional, skip heavy hashing for now; compute sha256 of small? skip)
     Ok(ExecutableIdentity {
-        path: PathBuf::from("/proc/self/exe"),
+        path: real_path.clone(),
         real_path,
         device,
         inode,

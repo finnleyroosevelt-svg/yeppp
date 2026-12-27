@@ -53,3 +53,38 @@ fn storage_pending_and_events() {
     let events = s.load_events(None, 10).unwrap();
     assert_eq!(events.len(), 1);
 }
+
+#[test]
+fn daemon_status_serializes() {
+    use obsidian_common::DaemonStatus;
+    let s = DaemonStatus {
+        running: true,
+        version: "1.0.0".into(),
+        uptime_secs: 10,
+        rules_count: 2,
+        pending_count: 1,
+        events_count: 5,
+        firewall_backend: "nftables".into(),
+        ebpf_attached: true,
+        mihomo_running: false,
+        socket_path: "/run/obsidian/obsidian.sock".into(),
+    };
+    let json = serde_json::to_string(&s).unwrap();
+    let back: DaemonStatus = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.rules_count, 2);
+}
+
+#[test]
+fn firewall_status_info_roundtrip() {
+    use obsidian_common::FirewallStatusInfo;
+    let f = FirewallStatusInfo {
+        backend: "nftables".into(),
+        tables: vec!["table inet obsidian".into()],
+        obsidian_table_present: true,
+        rules_count: 3,
+        default_policy: "drop".into(),
+    };
+    let json = serde_json::to_string(&f).unwrap();
+    let back: FirewallStatusInfo = serde_json::from_str(&json).unwrap();
+    assert!(back.obsidian_table_present);
+}

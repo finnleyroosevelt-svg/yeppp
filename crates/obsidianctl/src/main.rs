@@ -18,7 +18,15 @@ struct Cli {
 enum Command {
     Status,
     Version,
+    Health,
     Diagnostics,
+    Firewall,
+    Enforcement,
+    Apps,
+    AppIdentify { pid: u32 },
+    Config,
+    Logs { #[arg(long, default_value = "50")] lines: usize },
+    Recovery,
     Rules {
         #[command(subcommand)]
         action: RuleAction,
@@ -85,6 +93,15 @@ enum MihomoAction {
     Start,
     Stop,
     Restart,
+    Validate,
+    Version,
+    Health,
+    Groups,
+    Select { group: String, proxy: String },
+    Providers,
+    ProviderUpdate { name: String },
+    Dns,
+    Tun,
 }
 
 fn send_request(socket: &str, req: &IpcRequest) -> anyhow::Result<IpcResponse> {
@@ -138,6 +155,87 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         Command::Version => {
             let resp = send_request(&cli.socket, &IpcRequest::Version)?;
             if let IpcResponse::Version(v) = resp { println!("{}", v); } else { print_resp(&resp, cli.json)?; }
+        }
+        Command::Health => {
+            let resp = send_request(&cli.socket, &IpcRequest::Health)?;
+            if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+            else if let IpcResponse::Health(s) = resp {
+                println!("Obsidian daemon: {}", if s.running { "running" } else { "stopped" });
+                println!("Version: {}", s.version);
+                println!("Uptime: {}s", s.uptime_secs);
+                println!("Rules: {}", s.rules_count);
+                println!("Pending: {}", s.pending_count);
+                println!("Events: {}", s.events_count);
+                println!("eBPF: {}", s.ebpf_attached);
+                println!("Mihomo: {}", s.mihomo_running);
+            } else { print_resp(&resp, cli.json)?; }
+        }
+        Command::Firewall => {
+            let resp = send_request(&cli.socket, &IpcRequest::FirewallStatus)?;
+            if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+            else if let IpcResponse::FirewallStatus(f) = resp {
+                println!("Backend: {}", f.backend);
+                println!("Obsidian table present: {}", f.obsidian_table_present);
+                println!("Rules: {}", f.rules_count);
+                println!("Default policy: {}", f.default_policy);
+                println!("Tables: {:?}", f.tables);
+            } else { print_resp(&resp, cli.json)?; }
+        }
+        Command::Enforcement => {
+            let resp = send_request(&cli.socket, &IpcRequest::EnforcementStatus)?;
+            if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+            else if let IpcResponse::EnforcementStatus(e) = resp {
+                println!("eBPF attached: {}", e.ebpf_attached);
+                println!("BPF loaded: {}", e.bpf_loaded);
+                println!("Ringbuf drops: {}", e.ringbuf_drops);
+                println!("Identities tracked: {}", e.identities_tracked);
+                println!("Pending: {}", e.pending_count);
+            } else { print_resp(&resp, cli.json)?; }
+        }
+        Command::Apps => {
+            let resp = send_request(&cli.socket, &IpcRequest::AppsList)?;
+            if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+            else if let IpcResponse::Apps(apps) = resp {
+                for a in apps {
+                    println!("{} {} uid={} verified={}", a.pid, a.comm, a.uid, a.verified);
+                }
+            } else { print_resp(&resp, cli.json)?; }
+        }
+        Command::AppIdentify { pid } => {
+            let resp = send_request(&cli.socket, &IpcRequest::AppIdentify { pid })?;
+            if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+            else if let IpcResponse::App(a) = resp {
+                println!("pid: {}", a.pid);
+                println!("comm: {}", a.comm);
+                println!("uid: {}", a.uid);
+                println!("verified: {}", a.verified);
+                if let Some(id) = a.identity { println!("identity: {:?}", id); }
+            } else { print_resp(&resp, cli.json)?; }
+        }
+        Command::Config => {
+            let resp = send_request(&cli.socket, &IpcRequest::ConfigShow)?;
+            if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+            else if let IpcResponse::Config(c) = resp { println!("{}", c); }
+            else { print_resp(&resp, cli.json)?; }
+        }
+        Command::Logs { lines } => {
+            let resp = send_request(&cli.socket, &IpcRequest::Logs { lines })?;
+            if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+            else if let IpcResponse::Logs(ls) = resp {
+                for l in ls { println!("{}", l); }
+            } else { print_resp(&resp, cli.json)?; }
+        }
+        Command::Recovery => {
+            let resp = send_request(&cli.socket, &IpcRequest::Recovery)?;
+            if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+            else if let IpcResponse::Recovery(r) = resp {
+                println!("rules_loaded: {}", r.rules_loaded);
+                println!("pending_loaded: {}", r.pending_loaded);
+                println!("events_loaded: {}", r.events_loaded);
+                println!("bpf_attached: {}", r.bpf_attached);
+                println!("firewall_reconciled: {}", r.firewall_reconciled);
+                println!("mihomo_running: {}", r.mihomo_running);
+            } else { print_resp(&resp, cli.json)?; }
         }
         Command::Diagnostics => {
             let resp = send_request(&cli.socket, &IpcRequest::Diagnostics)?;
@@ -298,6 +396,74 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             MihomoAction::Restart => {
                 let resp = send_request(&cli.socket, &IpcRequest::MihomoRestart)?;
                 print_resp(&resp, cli.json)?;
+            }
+            MihomoAction::Validate => {
+                let resp = send_request(&cli.socket, &IpcRequest::MihomoValidate)?;
+                if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+                else if let IpcResponse::MihomoValidation { valid, message } = resp { println!("valid: {} - {}", valid, message); }
+                else { print_resp(&resp, cli.json)?; }
+            }
+            MihomoAction::Version => {
+                let resp = send_request(&cli.socket, &IpcRequest::MihomoVersion)?;
+                if let IpcResponse::MihomoVersion(v) = resp { println!("{}", v); } else { print_resp(&resp, cli.json)?; }
+            }
+            MihomoAction::Health => {
+                let resp = send_request(&cli.socket, &IpcRequest::MihomoHealth)?;
+                if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+                else if let IpcResponse::MihomoHealth(h) = resp {
+                    println!("running: {}", h.running);
+                    println!("pid: {:?}", h.pid);
+                    println!("version: {:?}", h.version);
+                    println!("restarts: {}", h.restarts);
+                    println!("controller reachable: {}", h.external_controller_reachable);
+                    if let Some(e) = h.last_error { println!("last_error: {}", e); }
+                } else { print_resp(&resp, cli.json)?; }
+            }
+            MihomoAction::Groups => {
+                let resp = send_request(&cli.socket, &IpcRequest::MihomoProxyGroups)?;
+                if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+                else if let IpcResponse::MihomoProxyGroups(gs) = resp {
+                    for g in gs {
+                        println!("{} ({}) now={:?} proxies={:?}", g.name, g.group_type, g.now, g.proxies);
+                    }
+                } else { print_resp(&resp, cli.json)?; }
+            }
+            MihomoAction::Select { group, proxy } => {
+                let resp = send_request(&cli.socket, &IpcRequest::MihomoProxySelect { group, proxy })?;
+                print_resp(&resp, cli.json)?;
+            }
+            MihomoAction::Providers => {
+                let resp = send_request(&cli.socket, &IpcRequest::MihomoProviders)?;
+                if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+                else if let IpcResponse::MihomoProviders(ps) = resp {
+                    for p in ps {
+                        println!("{} type={} vehicle={} updated={:?}", p.name, p.provider_type, p.vehicle_type, p.updated_at);
+                    }
+                } else { print_resp(&resp, cli.json)?; }
+            }
+            MihomoAction::ProviderUpdate { name } => {
+                let resp = send_request(&cli.socket, &IpcRequest::MihomoProviderUpdate { name })?;
+                print_resp(&resp, cli.json)?;
+            }
+            MihomoAction::Dns => {
+                let resp = send_request(&cli.socket, &IpcRequest::MihomoDns)?;
+                if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+                else if let IpcResponse::MihomoDns(d) = resp {
+                    println!("enable: {}", d.enable);
+                    println!("listen: {:?}", d.listen);
+                    println!("enhanced-mode: {:?}", d.enhanced_mode);
+                    println!("nameservers: {:?}", d.nameservers);
+                } else { print_resp(&resp, cli.json)?; }
+            }
+            MihomoAction::Tun => {
+                let resp = send_request(&cli.socket, &IpcRequest::MihomoTun)?;
+                if cli.json { println!("{}", serde_json::to_string_pretty(&resp)?); }
+                else if let IpcResponse::MihomoTun(t) = resp {
+                    println!("enable: {}", t.enable);
+                    println!("stack: {:?}", t.stack);
+                    println!("auto-route: {}", t.auto_route);
+                    println!("auto-redirect: {}", t.auto_redirect);
+                } else { print_resp(&resp, cli.json)?; }
             }
         },
     }

@@ -92,6 +92,23 @@ pub enum IpcRequest {
     MihomoStop,
     MihomoRestart,
     Shutdown,
+    Health,
+    FirewallStatus,
+    EnforcementStatus,
+    AppsList,
+    AppIdentify { pid: u32 },
+    ConfigShow,
+    Logs { lines: usize },
+    Recovery,
+    MihomoValidate,
+    MihomoVersion,
+    MihomoHealth,
+    MihomoProxyGroups,
+    MihomoProxySelect { group: String, proxy: String },
+    MihomoProviders,
+    MihomoProviderUpdate { name: String },
+    MihomoDns,
+    MihomoTun,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,6 +125,21 @@ pub enum IpcResponse {
     Events(Vec<crate::identity::ConnectionEvent>),
     EventStreamToken(String),
     Mihomo(MihomoStatus),
+    Health(DaemonStatus),
+    FirewallStatus(FirewallStatusInfo),
+    EnforcementStatus(EnforcementStatusInfo),
+    Apps(Vec<AppEntry>),
+    App(AppEntry),
+    Config(String),
+    Logs(Vec<String>),
+    Recovery(RecoveryInfo),
+    MihomoValidation { valid: bool, message: String },
+    MihomoVersion(String),
+    MihomoHealth(MihomoHealthInfo),
+    MihomoProxyGroups(Vec<ProxyGroupInfo>),
+    MihomoProviders(Vec<ProviderInfo>),
+    MihomoDns(DnsInfo),
+    MihomoTun(TunInfo),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -143,4 +175,83 @@ pub struct MihomoStatus {
     pub version: Option<String>,
     pub restarts: u32,
     pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FirewallStatusInfo {
+    pub backend: String,
+    pub tables: Vec<String>,
+    pub obsidian_table_present: bool,
+    pub rules_count: usize,
+    pub default_policy: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnforcementStatusInfo {
+    pub ebpf_attached: bool,
+    pub bpf_loaded: bool,
+    pub ringbuf_drops: u64,
+    pub identities_tracked: usize,
+    pub pending_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppEntry {
+    pub pid: u32,
+    pub comm: String,
+    pub uid: u32,
+    pub identity: Option<crate::identity::AppIdentity>,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecoveryInfo {
+    pub rules_loaded: usize,
+    pub pending_loaded: usize,
+    pub events_loaded: usize,
+    pub bpf_attached: bool,
+    pub firewall_reconciled: bool,
+    pub mihomo_running: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MihomoHealthInfo {
+    pub running: bool,
+    pub pid: Option<u32>,
+    pub version: Option<String>,
+    pub restarts: u32,
+    pub last_error: Option<String>,
+    pub external_controller_reachable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProxyGroupInfo {
+    pub name: String,
+    pub group_type: String,
+    pub now: Option<String>,
+    pub proxies: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderInfo {
+    pub name: String,
+    pub provider_type: String,
+    pub vehicle_type: String,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DnsInfo {
+    pub enable: bool,
+    pub listen: Option<String>,
+    pub enhanced_mode: Option<String>,
+    pub nameservers: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TunInfo {
+    pub enable: bool,
+    pub stack: Option<String>,
+    pub auto_route: bool,
+    pub auto_redirect: bool,
 }
