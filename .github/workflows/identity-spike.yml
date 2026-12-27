@@ -1,0 +1,82 @@
+name: Kernel executable identity feasibility
+
+# Stage 3 identity experiment: Fedora 44 x86_64 only, KVM only unless the
+# committed acceleration config selects TCG. No Fedora 45 job is created.
+on:
+  push:
+    branches: [spike-identity]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity-spike-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  identity-fedora-44:
+    name: Fedora 44 identity experiment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      QEMU_ACCEL: unknown
+      FEDORA_RELEASE: "44"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Load committed acceleration configuration
+        run: |
+          set -euo pipefail
+          CONFIG="tests/vm/config/acceleration.env"
+          test -f "$CONFIG"
+          ACCEL="$(sed -n 's/^QEMU_ACCEL=\([a-z][a-z]*\)$/\1/p' "$CONFIG")"
+          case "$ACCEL" in
+            kvm) MODE_LABEL="KVM (hardware virtualization)" ;;
+            tcg) MODE_LABEL="TCG (software emulation)" ;;
+            *)
+              echo "FATAL: $CONFIG must contain exactly one QEMU_ACCEL=kvm or QEMU_ACCEL=tcg line; got '$ACCEL'"
+              exit 1
+              ;;
+          esac
+          echo "QEMU_ACCEL=$ACCEL" >> "$GITHUB_ENV"
+          echo "ACCEL_LABEL=$MODE_LABEL" >> "$GITHUB_ENV"
+          {
+            echo "## Fedora 44 kernel executable identity feasibility"
+            echo ""
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Acceleration (committed config): \`${ACCEL}\` - ${MODE_LABEL}"
+            echo "- Kernel versions: pinned image kernel and pinned Fedora 44 update"
+            echo "- Fedora release: 44 (x86_64 only; no Fedora 45 job)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Committed acceleration mode: $ACCEL ($MODE_LABEL)"
+
+      - name: Install host test dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils genisoimage \
+            iproute2 tcpdump gcc libc6-dev openssh-client gnupg \
+            ca-certificates curl python3
+
+      - name: Run Fedora 44 identity experiment
+        run: |
+          set -euo pipefail
+          bash spikes/identity/scripts/run-identity-vm.sh \
+            "$QEMU_ACCEL" \
+            "$RUNNER_TEMP/identity-vm" \
+            "artifacts/identity-fedora-44"
+
+      - name: Upload identity experiment evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: identity-evidence-fedora-44-${{ env.QEMU_ACCEL }}-run${{ github.run_id }}-${{ job.status }}
+          path: artifacts/identity-fedora-44/
+          if-no-files-found: error
+          retention-days: 3

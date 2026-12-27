@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Download, verify and install the pinned Fedora 44 update kernel inside the
+# disposable Fedora 44 guest. RPM signatures and SHA-256 values are verified.
+set -Eeuo pipefail
+LOCK="${1:?usage: guest-install-updated-kernel.sh <lock.json> <key.asc>}"
+KEY="${2:?key file required}"
+
+WORK=/var/tmp/obs-identity/update-kernel
+rm -rf "$WORK"
+mkdir -p "$WORK/rpms" "$WORK/rpmdb"
+
+echo "=== Updated Fedora 44 kernel installation ==="
+date -u
+echo "Running kernel before update: $(uname -r)"
+cat /etc/os-release
+
+KEY_FPR="$(gpg --batch --with-colons --show-keys "$KEY" |
+    awk -F: '$1 == "fpr" { print $10; exit }')"
+LOCK_FPR="$(python3 - "$LOCK" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1]))["signing_key_fingerprint"])
+PY
+)"
+echo "Pinned key fingerprint: $LOCK_FPR"
+echo "Key file fingerprint:   $KEY_FPR"
+if [ "$KEY_FPR" != "$LOCK_FPR" ]; then
+    echo "FATAL: pinned Fedora key fingerprint mismatch" >&2
+    exit 1
+fi
+if [ -r /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-44-primary ]; then
+    gpg --batch --with-colons --show-keys /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-44-primary |
+        awk -F: '$1 == "fpr" { print "Guest rpm-gpg fingerprint: " $10 }'
+fi
+
+echo "--- Downloading pinned kernel RPMs ---"
+python3 - "$LOCK" <<'PY' > "$WORK/package-list.tsv"
+import json, sys
+for p in json.load(open(sys.argv[1]))["packages"]:
+    print(f"{p['name']}\t{p['nevra']}\t{p['filename']}\t{p['url']}\t{p['sha256']}")
+PY
+cat "$WORK/package-list.tsv"
+while IFS=$'\t' read -r name nevra filename url sha; do
+    echo "Downloading $nevra"
+    curl -fL --retry 3 --retry-delay 3 --connect-timeout 30 \
+        -o "$WORK/rpms/$filename" "$url"
+done < "$WORK/package-list.tsv"
+
+echo "--- Verifying downloaded RPM SHA-256 values ---"
+while IFS=$'\t' read -r name nevra filename url sha; do
+    actual="$(sha256sum "$WORK/rpms/$filename" | awk '{print $1}')"
+    echo "$filename actual=$actual expected=$sha"
+    if [ "$actual" != "$sha" ]; then
+        echo "FATAL: SHA-256 mismatch for $filename" >&2
+        exit 1
+    fi
+done < "$WORK/package-list.tsv"
+
+echo "--- Verifying RPM OpenPGP signatures against pinned Fedora key ---"
+rpm --dbpath "$WORK/rpmdb" --initdb
+gpg --batch --yes --dearmor --output "$WORK/fedora-44-primary.gpg" "$KEY"
+rpm --dbpath "$WORK/rpmdb" --import "$WORK/fedora-44-primary.gpg"
+set +e
+rpmkeys --dbpath "$WORK/rpmdb" --checksig "$WORK/rpms"/*.rpm \
+    > "$WORK/rpm-checksig.txt" 2>&1
+checksig_rc=$?
+set -e
+cat "$WORK/rpm-checksig.txt"
+if [ "$checksig_rc" -ne 0 ] ||
+    ! grep -q 'digests signatures OK' "$WORK/rpm-checksig.txt"; then
+    echo "FATAL: RPM signature verification did not report OK" >&2
+    exit 1
+fi
+echo "--- RPM signature details ---"
+for rpmfile in "$WORK/rpms"/*.rpm; do
+    rpm -qp --qf '%{NAME}|%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}|%{SIGPGP:pgpsig}\n' \
+        "$rpmfile"
+done | tee "$WORK/rpm-signatures.txt"
+
+KREL="$(rpm -qp --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' \
+    "$WORK/rpms"/kernel-core-*.rpm)"
+LOCK_KREL="$(python3 - "$LOCK" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1]))["kernel_release"])
+PY
+)"
+echo "Kernel release from RPM: $KREL"
+echo "Pinned kernel release:   $LOCK_KREL"
+if [ "$KREL" != "$LOCK_KREL" ]; then
+    echo "FATAL: kernel release mismatch" >&2
+    exit 1
+fi
+
+echo "--- Installing pinned kernel packages ---"
+dnf install -y --setopt=install_weak_deps=False "$WORK/rpms"/*.rpm \
+    > "$WORK/dnf-install.log" 2>&1 || {
+        echo "FATAL: dnf install of pinned kernel failed" >&2
+        tail -100 "$WORK/dnf-install.log" >&2
+        exit 1
+    }
+tail -30 "$WORK/dnf-install.log"
+test -f "/boot/vmlinuz-$KREL" || {
+    echo "FATAL: /boot/vmlinuz-$KREL was not created" >&2
+    exit 1
+}
+echo "--- Setting default boot entry ---"
+if command -v grubby >/dev/null 2>&1; then
+    grubby --set-default "/boot/vmlinuz-$KREL"
+    grubby --info=DEFAULT
+else
+    echo "FATAL: grubby not available; cannot pin default kernel entry" >&2
+    exit 1
+fi
+echo "Installed kernel RPMs:"
+rpm -q kernel kernel-core kernel-modules kernel-modules-core
+echo "UPDATED_KERNEL_INSTALLED=$KREL"
