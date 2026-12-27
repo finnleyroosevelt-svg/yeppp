@@ -108,7 +108,9 @@ static int do_load(int reopen){
             link = bpf_program__attach(prog);
         }
         if (libbpf_get_error(link)) {
-            fprintf(stderr, "attach %s failed\n", name);
+            char ebuf[256];
+            libbpf_strerror(libbpf_get_error(link), ebuf, sizeof(ebuf));
+            fprintf(stderr, "attach %s failed: %s\n", name, ebuf);
             for (int i = 0; i < nlinks; i++)
                 bpf_link__destroy(links[i]);
             return -1;
