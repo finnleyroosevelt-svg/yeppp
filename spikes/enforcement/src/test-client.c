@@ -37,6 +37,21 @@ static int do_connect(const char *ip, int port)
 
     if (connect(s, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
         printf(CLIENT_ID " CONNECTED\n");
+        if (send_mode) {
+            const char *msg = "hello\n";
+            if (send(s, msg, strlen(msg), 0) < 0) {
+                perror("send");
+            } else {
+                char buf[128];
+                ssize_t n = recv(s, buf, sizeof(buf) - 1, 0);
+                if (n > 0) {
+                    buf[n] = 0;
+                    printf(CLIENT_ID " SEND_OK %s\n", buf);
+                } else {
+                    printf(CLIENT_ID " SEND_NOACK\n");
+                }
+            }
+        }
         close(s);
         return 0;
     }
@@ -59,10 +74,15 @@ static int do_connect(const char *ip, int port)
 int main(int argc, char **argv)
 {
     int fork_mode = 0;
+    int send_mode = 0;
     int idx = 1;
     if (argc > 1 && strcmp(argv[1], "--fork") == 0) {
         fork_mode = 1;
         idx = 2;
+    }
+    if (argc > idx && strcmp(argv[idx], "--send") == 0) {
+        send_mode = 1;
+        idx++;
     }
     if (argc - idx < 2) {
         fprintf(stderr, "usage: %s [--fork] IP PORT\n", argv[0]);
