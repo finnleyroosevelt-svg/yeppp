@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bpf-lsm-spike-${{ github.ref }}-${{ matrix.fedora }}
+  group: bpf-lsm-spike-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
