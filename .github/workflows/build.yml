@@ -2,9 +2,10 @@ name: Build and Test
 
 on:
   push:
-    branches: [fedora-core-implementation]
+    branches: [fedora-core-implementation, linux-core-release-candidate, spike-bpf-lsm]
   pull_request:
-    branches: [main, fedora-core-implementation]
+    branches: [main, fedora-core-implementation, linux-core-release-candidate]
+  workflow_dispatch:
 
 jobs:
   build-fedora:
