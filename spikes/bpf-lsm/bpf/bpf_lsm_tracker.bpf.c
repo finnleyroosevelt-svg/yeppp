@@ -4,9 +4,14 @@
 #include <bpf/bpf_tracing.h>
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_endian.h>
-#include <linux/in.h>
-#include <errno.h>
 #include "enforcement_event.h"
+
+#ifndef AF_INET
+#define AF_INET 2
+#endif
+#ifndef EPERM
+#define EPERM 1
+#endif
 
 #define MAX_PROC 16384
 #define TEST_DST_ADDR 0x010200C0u
