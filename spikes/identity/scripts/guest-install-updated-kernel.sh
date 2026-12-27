@@ -56,12 +56,11 @@ while IFS=$'\t' read -r name nevra filename url sha; do
 done < "$WORK/package-list.tsv"
 
 echo "--- Verifying RPM OpenPGP signatures against pinned Fedora key ---"
-echo "STEP=deearmor_key"
-timeout 60 gpg --batch --yes --dearmor --output "$WORK/fedora-44-primary.gpg" "$KEY"
 echo "STEP=rpm_import_system_db"
 # Use the guest's standard rpmdb. A temporary rpmdb under /var/tmp is not
 # accessible under Fedora SELinux rpmdb_t policy while Enforcing (AVC observed).
-timeout 60 rpm --import "$WORK/fedora-44-primary.gpg"
+# rpm --import expects the ASCII-armored pinned Fedora public key.
+timeout 60 rpm --import "$KEY"
 echo "STEP=rpmchecksig"
 set +e
 timeout 180 rpmkeys --checksig "$WORK/rpms"/*.rpm \
