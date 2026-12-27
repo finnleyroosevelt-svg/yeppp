@@ -221,7 +221,7 @@ int main(int argc, char **argv)
         }
         char casebuf[256];
         snprintf(casebuf, sizeof(casebuf), "%s-nonleader", a.case_id);
-        char *const v[] = { argv[5], casebuf, argv[2], argv[3], NULL };
+        char *v[] = { argv[5], casebuf, argv[2], argv[3], NULL };
         pthread_t th;
         if (pthread_create(&th, NULL, thread_exec, v) != 0)
             return 3;
