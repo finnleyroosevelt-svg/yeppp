@@ -6,11 +6,14 @@
 #include <bpf/bpf_endian.h>
 #include "enforcement_event.h"
 
-#ifndef SOL_SOCKET
-#define SOL_SOCKET 1
+#ifndef AF_INET
+#define AF_INET 2
 #endif
-#ifndef SO_MARK
-#define SO_MARK 36
+#ifndef AF_INET6
+#define AF_INET6 10
+#endif
+#ifndef EPERM
+#define EPERM 1
 #endif
 
 #define MAX_PROC 16384
@@ -97,18 +100,11 @@ static __always_inline void read_file_ident(struct file *f,
         out->dev = (__u64)BPF_CORE_READ(sb, s_dev);
         bpf_core_read(&out->uuid, sizeof(out->uuid), &sb->s_uuid);
         out->has_uuid = 1;
-        if (BPF_CORE_READ(sb, s_magic) == 0x9123683EULL) {
-            struct btrfs_inode *bi = (struct btrfs_inode *)(
-                (char *)inode - __builtin_offsetof(struct btrfs_inode, vfs_inode));
-            struct btrfs_root *root = NULL;
-            __u64 subvol = 0;
-            BPF_CORE_READ_INTO(&root, bi, root);
-            if (root) {
-                BPF_CORE_READ_INTO(&subvol, root, root_key.objectid);
-                out->subvol_id = subvol;
-                out->has_subvol = 1;
-            }
-        }
+        /* Btrfs subvolume extraction is intentionally omitted here: the required
+           types are not part of the portable BTF/vmlinux interface used by
+           CO-RE builds. dev/inode/generation/uuid remain sufficient for
+           identity matching. */
+        (void)sb;
     }
     *ok = 1;
 }
@@ -138,6 +134,33 @@ static __always_inline void fill_common(struct enf_event *ev)
     bpf_get_current_comm(&ev->comm, sizeof(ev->comm));
 }
 
+static __always_inline int current_approved(struct enf_ident *recorded)
+{
+    struct enf_ident current_mm = {};
+    int mm_ok = 0;
+    struct enf_policy *pol;
+    __u32 gen_idx = 0;
+    __u32 *cur_gen = NULL;
+
+    read_task_ident((struct task_struct *)bpf_get_current_task_btf(), &current_mm, &mm_ok);
+    if (!mm_ok || !ident_equal(recorded, &current_mm))
+        return 0;
+
+    pol = (struct enf_policy *)bpf_map_lookup_elem(&policy_map, recorded);
+    if (!pol || !pol->allow)
+        return 0;
+    if (pol->version != ENF_POLICY_VERSION)
+        return 0;
+    if (pol->expiry_ns != 0 && bpf_ktime_get_boot_ns() >= pol->expiry_ns)
+        return 0;
+    if (pol->generation != 0) {
+        cur_gen = (__u32 *)bpf_map_lookup_elem(&policy_gen, &gen_idx);
+        if (!cur_gen || pol->generation != *cur_gen)
+            return 0;
+    }
+    return 1;
+}
+
 SEC("raw_tracepoint/sched_process_exec")
 int handle_exec(struct bpf_raw_tracepoint_args *ctx)
 {
@@ -156,7 +179,8 @@ int handle_exec(struct bpf_raw_tracepoint_args *ctx)
 
     if (bprm) {
         bf = BPF_CORE_READ(bprm, file);
-        read_file_ident(bf, &ev.bprm, &bprm_ok);
+        (void)bf;
+        (void)bprm_ok;
     }
     read_task_ident(task, &ev.mm, &mm_ok);
 
@@ -197,7 +221,6 @@ int BPF_PROG(handle_fork, struct task_struct *parent, struct task_struct *child)
     if (!ok)
         return 0;
 
-    /* Create child task storage first; on failure leave child unknown. */
     struct enf_ident *cts = (struct enf_ident *)bpf_task_storage_get(
         &task_ident, child, &ident, BPF_LOCAL_STORAGE_GET_F_CREATE);
     if (!cts)
@@ -211,7 +234,7 @@ int BPF_PROG(handle_fork, struct task_struct *parent, struct task_struct *child)
     return 0;
 }
 
-SEC("tracepoint/sched_process_exit")
+SEC("tracepoint/sched/sched_process_exit")
 int handle_exit(void *ctx)
 {
     struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
@@ -226,111 +249,178 @@ int handle_exit(void *ctx)
     return 0;
 }
 
-SEC("cgroup/connect4")
-int handle_connect_enforce(struct bpf_sock_addr *ctx)
+SEC("lsm/socket_connect")
+int BPF_PROG(handle_socket_connect, struct socket *sock, struct sockaddr *address, int addrlen)
 {
-    struct enf_event ev = {};
     struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
     struct enf_ident recorded = {};
-    struct enf_ident current_mm = {};
-    int has_recorded = 0;
-    int mm_ok = 0;
-    struct enf_ident *ts = NULL;
+    struct enf_ident *ts;
     struct enf_ident init = {};
-    struct proc_key key = {};
-    struct enf_policy *pol;
-    struct enf_ident lookup_key;
-    __u32 gen_idx = 0;
-    __u32 *cur_gen = NULL;
-    __u32 mark = 0;
-    int ret;
+    int has_recorded = 0;
+    __u16 port = 0;
+    __be32 addr = 0;
 
-    fill_common(&ev);
-    ev.type = ENF_EV_CONNECT;
-    ev.dst_addr = ctx->user_ip4;
-    ev.dst_port = ctx->user_port;
-    ev.family = ctx->family;
+    if (address && address->sa_family == AF_INET) {
+        struct sockaddr_in *sin = (struct sockaddr_in *)address;
+        addr = sin->sin_addr.s_addr;
+        port = sin->sin_port;
+    } else if (address && address->sa_family == AF_INET6) {
+        struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)address;
+        /* Use first 4 bytes of IPv6 address as sentinel for enforcement path */
+        addr = sin6->sin6_addr.in6_u.u6_addr32[0];
+        if (addr == 0)
+            addr = 1; /* sentinel: non-zero to trigger enforcement */
+        port = sin6->sin6_port;
+    }
+
+    /* General-purpose enforcement: all destinations. */
+    if (addr == 0 || port == 0)
+        return 0;
 
     if (task) {
-        ev.start_boottime = BPF_CORE_READ(task, start_boottime);
-        key.tgid = ev.tgid;
-        key.start_boottime = ev.start_boottime;
-
         ts = (struct enf_ident *)bpf_task_storage_get(&task_ident, task, &init, 0);
         if (ts) {
             recorded = *ts;
             has_recorded = 1;
         } else {
-            struct enf_ident *stored =
-                (struct enf_ident *)bpf_map_lookup_elem(&proc_ident, &key);
+            struct proc_key key = {};
+            key.tgid = BPF_CORE_READ(task, tgid);
+            key.start_boottime = BPF_CORE_READ(task, start_boottime);
+            struct enf_ident *stored = (struct enf_ident *)bpf_map_lookup_elem(&proc_ident, &key);
             if (stored) {
                 recorded = *stored;
                 has_recorded = 1;
             }
         }
-
-        read_task_ident(task, &current_mm, &mm_ok);
-    }
-
-    if (has_recorded) {
-        ev.stored = recorded;
-        ev.flags |= 2;
-    }
-    if (mm_ok) {
-        ev.mm = current_mm;
-        ev.flags |= 4;
-    }
-
-    if (has_recorded && mm_ok && !ident_equal(&recorded, &current_mm)) {
-        ev.verdict = 0;
-        return 0;
     }
 
     if (!has_recorded) {
-        ev.verdict = 0;
-        return 0;
+        struct enf_event ev = {};
+        fill_common(&ev);
+        ev.type = ENF_EV_CONNECT;
+        ev.mm = recorded;
+        ev.dst_addr = addr;
+        ev.dst_port = port;
+        ev.family = (address && address->sa_family == AF_INET6) ? AF_INET6 : AF_INET;
+        ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : 6;
+        ev.verdict = 1; /* denied */
+        bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
+        return -EPERM;
     }
 
-    /* General-purpose enforcement: policy applies to all destinations. */
-    lookup_key = recorded;
-    pol = (struct enf_policy *)bpf_map_lookup_elem(&policy_map, &lookup_key);
-    if (!pol || !pol->allow) {
-        ev.verdict = 0;
-        return 0;
+    if (!current_approved(&recorded)) {
+        struct enf_event ev = {};
+        fill_common(&ev);
+        ev.type = ENF_EV_CONNECT;
+        ev.mm = recorded;
+        ev.dst_addr = addr;
+        ev.dst_port = port;
+        ev.family = (address && address->sa_family == AF_INET6) ? AF_INET6 : AF_INET;
+        ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : 6;
+        ev.verdict = 1; /* denied */
+        bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
+        return -EPERM;
     }
 
-    if (pol->version != ENF_POLICY_VERSION) {
-        ev.verdict = 0;
-        return 0;
+    return 0;
+}
+
+SEC("lsm/socket_sendmsg")
+int BPF_PROG(handle_socket_sendmsg, struct socket *sock, struct msghdr *msg, int size)
+{
+    struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
+    struct enf_ident recorded = {};
+    struct enf_ident *ts;
+    struct enf_ident init = {};
+    int has_recorded = 0;
+    __be32 addr = 0;
+    __u16 port = 0;
+
+    /* Try to determine destination from msg_name (unconnected) or socket peer. */
+    if (msg && msg->msg_name) {
+        struct sockaddr *sa = (struct sockaddr *)msg->msg_name;
+        if (sa->sa_family == AF_INET) {
+            struct sockaddr_in *sin = (struct sockaddr_in *)sa;
+            addr = sin->sin_addr.s_addr;
+            port = sin->sin_port;
+        } else if (sa->sa_family == AF_INET6) {
+            struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)sa;
+            addr = sin6->sin6_addr.in6_u.u6_addr32[0];
+            if (addr == 0)
+                addr = 1;
+            port = sin6->sin6_port;
+        }
+    }
+    if (addr == 0 && sock) {
+        struct sock *sk = sock->sk;
+        if (sk) {
+            __u16 fam = sk->__sk_common.skc_family;
+            if (fam == AF_INET) {
+                addr = sk->__sk_common.skc_daddr;
+                port = sk->__sk_common.skc_dport;
+            } else if (fam == AF_INET6) {
+                /* Use first 4 bytes of IPv6 destination as sentinel */
+                addr = sk->__sk_common.skc_v6_daddr.in6_u.u6_addr32[0];
+                if (addr == 0)
+                    addr = 1;
+                port = sk->__sk_common.skc_dport;
+            }
+        }
     }
 
-    cur_gen = (__u32 *)bpf_map_lookup_elem(&policy_gen, &gen_idx);
-    if (!cur_gen || pol->generation != *cur_gen) {
-        ev.verdict = 0;
+    /* General-purpose enforcement: all destinations. */
+    /* If we could not determine destination, fail-open (cannot enforce). */
+    if (addr == 0)
         return 0;
+
+    if (task) {
+        ts = (struct enf_ident *)bpf_task_storage_get(&task_ident, task, &init, 0);
+        if (ts) {
+            recorded = *ts;
+            has_recorded = 1;
+        } else {
+            struct proc_key key = {};
+            key.tgid = BPF_CORE_READ(task, tgid);
+            key.start_boottime = BPF_CORE_READ(task, start_boottime);
+            struct enf_ident *stored = (struct enf_ident *)bpf_map_lookup_elem(&proc_ident, &key);
+            if (stored) {
+                recorded = *stored;
+                has_recorded = 1;
+            }
+        }
     }
 
-    /* Expiry uses bpf_ktime_get_ns() to match userspace CLOCK_MONOTONIC. */
-    if (pol->expiry_ns != 0 && bpf_ktime_get_ns() >= pol->expiry_ns) {
-        ev.verdict = 0;
-        return 0;
+    if (!has_recorded) {
+        struct enf_event ev = {};
+        fill_common(&ev);
+        ev.type = ENF_EV_CONNECT;
+        ev.mm = recorded;
+        ev.dst_addr = addr;
+        ev.dst_port = port;
+        ev.family = (addr == 0 ? 0 : (msg && msg->msg_name && ((struct sockaddr *)msg->msg_name)->sa_family == AF_INET6) ? AF_INET6 : AF_INET);
+        ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : (msg ? 0 : 0);
+        ev.verdict = 1;
+        if (addr != 0)
+            bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
+        return -EPERM;
     }
 
-    mark = pol->mark;
-    ret = bpf_setsockopt(ctx, SOL_SOCKET, SO_MARK, &mark, sizeof(mark));
-    if (ret != 0) {
-        ev.verdict = 0;
-        ev.err = ret;
-        __u32 k = 0;
-        __u64 *c = bpf_map_lookup_elem(&diag_counters, &k);
-        if (c)
-            __sync_fetch_and_add(c, 1);
-        return 0;
+    if (!current_approved(&recorded)) {
+        struct enf_event ev = {};
+        fill_common(&ev);
+        ev.type = ENF_EV_CONNECT;
+        ev.mm = recorded;
+        ev.dst_addr = addr;
+        ev.dst_port = port;
+        ev.family = 2;
+        ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : 0;
+        ev.verdict = 1;
+        if (addr != 0)
+            bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
+        return -EPERM;
     }
 
-    ev.verdict = 1;
-    ev.mark = mark;
-    return 1;
+    return 0;
 }
 
 char LICENSE[] SEC("license") = "GPL";

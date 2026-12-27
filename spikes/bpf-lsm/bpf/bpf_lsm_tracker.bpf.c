@@ -9,6 +9,9 @@
 #ifndef AF_INET
 #define AF_INET 2
 #endif
+#ifndef AF_INET6
+#define AF_INET6 10
+#endif
 #ifndef EPERM
 #define EPERM 1
 #endif
@@ -261,6 +264,13 @@ int BPF_PROG(handle_socket_connect, struct socket *sock, struct sockaddr *addres
         struct sockaddr_in *sin = (struct sockaddr_in *)address;
         addr = sin->sin_addr.s_addr;
         port = sin->sin_port;
+    } else if (address && address->sa_family == AF_INET6) {
+        struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)address;
+        /* Use first 4 bytes of IPv6 address as sentinel for enforcement path */
+        addr = sin6->sin6_addr.in6_u.u6_addr32[0];
+        if (addr == 0)
+            addr = 1; /* sentinel: non-zero to trigger enforcement */
+        port = sin6->sin6_port;
     }
 
     /* General-purpose enforcement: all destinations. */
@@ -291,7 +301,7 @@ int BPF_PROG(handle_socket_connect, struct socket *sock, struct sockaddr *addres
         ev.mm = recorded;
         ev.dst_addr = addr;
         ev.dst_port = port;
-        ev.family = AF_INET;
+        ev.family = (address && address->sa_family == AF_INET6) ? AF_INET6 : AF_INET;
         ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : 6;
         ev.verdict = 1; /* denied */
         bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
@@ -305,7 +315,7 @@ int BPF_PROG(handle_socket_connect, struct socket *sock, struct sockaddr *addres
         ev.mm = recorded;
         ev.dst_addr = addr;
         ev.dst_port = port;
-        ev.family = AF_INET;
+        ev.family = (address && address->sa_family == AF_INET6) ? AF_INET6 : AF_INET;
         ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : 6;
         ev.verdict = 1; /* denied */
         bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
@@ -333,13 +343,28 @@ int BPF_PROG(handle_socket_sendmsg, struct socket *sock, struct msghdr *msg, int
             struct sockaddr_in *sin = (struct sockaddr_in *)sa;
             addr = sin->sin_addr.s_addr;
             port = sin->sin_port;
+        } else if (sa->sa_family == AF_INET6) {
+            struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)sa;
+            addr = sin6->sin6_addr.in6_u.u6_addr32[0];
+            if (addr == 0)
+                addr = 1;
+            port = sin6->sin6_port;
         }
     }
     if (addr == 0 && sock) {
         struct sock *sk = sock->sk;
         if (sk) {
-            addr = sk->__sk_common.skc_daddr;
-            port = sk->__sk_common.skc_dport;
+            __u16 fam = sk->__sk_common.skc_family;
+            if (fam == AF_INET) {
+                addr = sk->__sk_common.skc_daddr;
+                port = sk->__sk_common.skc_dport;
+            } else if (fam == AF_INET6) {
+                /* Use first 4 bytes of IPv6 destination as sentinel */
+                addr = sk->__sk_common.skc_v6_daddr.in6_u.u6_addr32[0];
+                if (addr == 0)
+                    addr = 1;
+                port = sk->__sk_common.skc_dport;
+            }
         }
     }
 
@@ -372,7 +397,7 @@ int BPF_PROG(handle_socket_sendmsg, struct socket *sock, struct msghdr *msg, int
         ev.mm = recorded;
         ev.dst_addr = addr;
         ev.dst_port = port;
-        ev.family = (addr == 0 ? 0 : AF_INET);
+        ev.family = (addr == 0 ? 0 : (msg && msg->msg_name && ((struct sockaddr *)msg->msg_name)->sa_family == AF_INET6) ? AF_INET6 : AF_INET);
         ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : (msg ? 0 : 0);
         ev.verdict = 1;
         if (addr != 0)

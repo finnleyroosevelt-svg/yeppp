@@ -54,6 +54,8 @@ struct enf_event {
     __u32 dst_addr;
     __u16 dst_port;
     __u16 family;
+    __u8 protocol;
+    __u8 pad3[3];
     __s32 err;
     __u32 verdict;
     __u32 mark;
