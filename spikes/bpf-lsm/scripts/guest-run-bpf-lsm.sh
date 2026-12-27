@@ -70,7 +70,8 @@ run_client Y "$OUT/tests/B" >/dev/null 2>&1 || true
 echo "B: X exit=$(cat $OUT/tests/B/X.exit 2>/dev/null) Y exit=$(cat $OUT/tests/B/Y.exit 2>/dev/null)"
 
 echo "=== TEST C: approve X ==="
-runuser -u obsidian-test -- /opt/obsidian-test/bin/X "$IP" "$PORT" >/dev/null 2>&1 || true
+mkdir -p "$OUT/tests/C0"
+run_client X "$OUT/tests/C0" >/dev/null 2>&1 || true
 sleep 1
 "$BIN/bpf_lsm_loader" approve X 0 1
 mkdir -p "$OUT/tests/C"
