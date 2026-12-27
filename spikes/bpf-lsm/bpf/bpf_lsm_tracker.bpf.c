@@ -322,9 +322,12 @@ int BPF_PROG(handle_socket_sendmsg, struct socket *sock, struct msghdr *msg, int
             port = sin->sin_port;
         }
     }
-    if (addr == 0 && sock && sock->sk) {
-        addr = BPF_CORE_READ(sock->sk, __sk_common.skc_daddr);
-        port = BPF_CORE_READ(sock->sk, __sk_common.skc_dport);
+    if (addr == 0 && sock) {
+        struct sock *sk = sock->sk;
+        if (sk) {
+            addr = sk->__sk_common.skc_daddr;
+            port = sk->__sk_common.skc_dport;
+        }
     }
 
     /* Only enforce the test destination; allow other traffic. */
