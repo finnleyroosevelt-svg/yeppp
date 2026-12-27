@@ -230,6 +230,7 @@ if [ -f "$OUT/env/loader3.pid" ]; then
     wait "$(cat "$OUT/env/loader3.pid")" 2>/dev/null || true
 fi
 
+cp /sys/kernel/debug/tracing/trace "$OUT/env/trace.log" 2>/dev/null || true
 echo "=== Cleanup ==="
 bash "$SCRIPTS/cleanup-bpf-lsm.sh" 2>/dev/null || true
 echo "DONE"
