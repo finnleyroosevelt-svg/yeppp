@@ -139,8 +139,23 @@ if command -v grub2-editenv >/dev/null 2>&1 && [ -n "$entry_id" ]; then
         grub2-set-default "$entry_id" || true
     fi
 fi
+# Also bake the default into grub.cfg in case GRUB cannot read grubenv.
+if [ -f /etc/default/grub ] && [ -n "$entry_id" ]; then
+    sed -i '/^GRUB_DEFAULT=/d' /etc/default/grub
+    printf 'GRUB_DEFAULT="%s"\n' "$entry_id" >> /etc/default/grub
+    if command -v grub2-mkconfig >/dev/null 2>&1; then
+        grub2-mkconfig -o /boot/grub2/grub.cfg > "$WORK/grub-mkconfig.log" 2>&1 || {
+            echo "WARNING: grub2-mkconfig failed" >&2
+            tail -40 "$WORK/grub-mkconfig.log" >&2
+        }
+    fi
+fi
 echo "--- grubenv after update ---"
 grub2-editenv /boot/grub2/grubenv list 2>/dev/null || true
+echo "--- grub.cfg default lines ---"
+grep -nE 'set default|saved_entry|load_env|blscfg|GRUB_DEFAULT' /boot/grub2/grub.cfg | head -40 || true
+echo "--- /etc/default/grub ---"
+grep '^GRUB_DEFAULT=' /etc/default/grub || true
 if command -v grubby >/dev/null 2>&1; then
     grubby --info=DEFAULT
 fi
