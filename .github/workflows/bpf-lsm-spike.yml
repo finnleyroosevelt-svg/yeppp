@@ -64,6 +64,14 @@ jobs:
             qemu-system-x86 qemu-utils genisoimage iproute2 tcpdump \
             gcc libc6-dev openssh-client gnupg ca-certificates curl python3
 
+      - name: Enable KVM access
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
       - name: Check /dev/kvm
         run: |
           set -euo pipefail
