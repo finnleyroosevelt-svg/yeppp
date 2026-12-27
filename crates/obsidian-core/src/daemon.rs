@@ -460,7 +460,7 @@ impl DaemonCore {
                         }
                         obsidian_common::RuleDuration::Temporary { expires } => {
                             if !permanent {
-                                let secs = (*expires - now).num_seconds().max(0) as u32;
+                                let secs = (expires - now).num_seconds().max(0) as u32;
                                 if secs > expiry {
                                     expiry = secs;
                                 }
@@ -491,6 +491,7 @@ impl DaemonCore {
 
 
 impl BpfEventHandler for DaemonCore {
+    #[allow(clippy::too_many_arguments)]
     fn on_bpf_event(
         &self,
         ev_type: u32,

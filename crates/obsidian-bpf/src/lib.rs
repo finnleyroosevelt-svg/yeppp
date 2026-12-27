@@ -23,6 +23,7 @@ pub struct EnfIdent {
 }
 
 pub trait BpfEventHandler: Send + Sync {
+    #[allow(clippy::too_many_arguments)]
     fn on_bpf_event(
         &self,
         ev_type: u32,
