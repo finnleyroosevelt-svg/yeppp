@@ -44,11 +44,13 @@ struct {
     __type(value, struct id_ident);
 } task_ident SEC(".maps");
 
+/* sched_process_fork uses __string() dynamic comm fields: each comm is a
+ * 4-byte __data_loc descriptor, so the fixed entry layout is 24 bytes. */
 struct fork_tp_ctx {
     __u64 common;
-    char parent_comm[16];
+    __u32 parent_comm_loc;
     __s32 parent_pid;
-    char child_comm[16];
+    __u32 child_comm_loc;
     __s32 child_pid;
 };
 
