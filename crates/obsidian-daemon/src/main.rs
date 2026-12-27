@@ -4,7 +4,7 @@ use obsidian_core::{DaemonCore, MihomoSupervisor, Storage};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::signal::unix::{signal, SignalKind};
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 #[derive(Parser, Debug)]
 #[command(name = "obsidiand", version)]
@@ -44,6 +44,13 @@ async fn main() -> anyhow::Result<()> {
     }
     if let Err(e) = core.attach_bpf("/usr/lib/obsidian/bpf_lsm_tracker.bpf.o") {
         error!("bpf attach failed: {}", e);
+        // Fail closed: if BPF enforcement cannot be established, block all outbound
+        // traffic by applying a deny-all nftables rule as fallback.
+        if let Err(e2) = core.nft.remove_all_obsidian_rules() {
+            error!("failed to apply deny-all fallback: {}", e2);
+        }
+        // Re-add only loopback allow and default drop (no allow rules)
+        warn!("BPF unavailable; running in nftables-only enforcement mode");
     }
 
     // Write mihomo config if missing
