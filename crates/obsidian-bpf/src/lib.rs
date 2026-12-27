@@ -32,6 +32,7 @@ pub trait BpfEventHandler: Send + Sync {
         comm: String,
         ident: Option<EnfIdent>,
         dst_addr: u32,
+        dst_addr6: [u8; 16],
         dst_port: u16,
         family: u16,
         protocol: u8,
@@ -46,6 +47,7 @@ type BpfEventCallback = extern "C" fn(
     *const c_char,
     *const EnfIdent,
     u32,
+    *const u8,
     u16,
     u16,
     u8,
@@ -152,6 +154,7 @@ extern "C" fn event_callback<T: BpfEventHandler + Send + Sync + 'static>(
     comm: *const c_char,
     ident: *const EnfIdent,
     dst_addr: u32,
+    dst_addr6: *const u8,
     dst_port: u16,
     family: u16,
     protocol: u8,
@@ -170,5 +173,9 @@ extern "C" fn event_callback<T: BpfEventHandler + Send + Sync + 'static>(
     } else {
         Some(unsafe { *ident })
     };
-    core.on_bpf_event(ev_type, pid, tgid, comm_str, ident, dst_addr, dst_port, family, protocol);
+    let mut addr6 = [0u8; 16];
+    if !dst_addr6.is_null() {
+        unsafe { std::ptr::copy_nonoverlapping(dst_addr6, addr6.as_mut_ptr(), 16) };
+    }
+    core.on_bpf_event(ev_type, pid, tgid, comm_str, ident, dst_addr, addr6, dst_port, family, protocol);
 }

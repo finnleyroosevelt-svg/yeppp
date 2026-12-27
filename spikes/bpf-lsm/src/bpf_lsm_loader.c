@@ -27,7 +27,7 @@ static char g_obj_path[512] = "/opt/obsidian-lsm-enforcement/bpf_lsm_tracker.bpf
 #define OBJ_PATH g_obj_path
 
 static volatile int keep_running = 1;
-typedef void (*obsidian_bpf_event_cb)(void *, unsigned int, unsigned int, unsigned int, const char *, const struct enf_ident *, unsigned int, unsigned short, unsigned short, unsigned char);
+typedef void (*obsidian_bpf_event_cb)(void *, unsigned int, unsigned int, unsigned int, const char *, const struct enf_ident *, unsigned int, const unsigned char *, unsigned short, unsigned short, unsigned char);
 static obsidian_bpf_event_cb g_event_cb = NULL;
 static void *g_event_ctx = NULL;
 static int g_loaded = 0;
@@ -92,7 +92,7 @@ static int handle_event(void *ctx, void *data, size_t size){
     }
     if (g_event_cb)
         g_event_cb(g_event_ctx, ev->type, ev->pid, ev->tgid, ev->comm, &ev->mm,
-                   ev->dst_addr, ev->dst_port, ev->family, ev->protocol);
+                   ev->dst_addr, ev->dst_addr6, ev->dst_port, ev->family, ev->protocol);
     return 0;
 }
 

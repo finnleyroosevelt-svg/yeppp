@@ -52,6 +52,7 @@ struct enf_event {
     struct enf_ident stored;
     struct enf_ident mm;
     __u32 dst_addr;
+    __u8 dst_addr6[16];
     __u16 dst_port;
     __u16 family;
     __u8 protocol;

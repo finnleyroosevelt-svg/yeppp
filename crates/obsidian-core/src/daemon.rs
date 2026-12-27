@@ -670,6 +670,7 @@ impl BpfEventHandler for DaemonCore {
         comm: String,
         ident: Option<EnfIdent>,
         dst_addr: u32,
+        dst_addr6: [u8; 16],
         dst_port: u16,
         family: u16,
         protocol: u8,
@@ -723,7 +724,14 @@ impl BpfEventHandler for DaemonCore {
         } else {
             obsidian_common::AddressFamily::V4
         };
-        let addr = std::net::Ipv4Addr::from(dst_addr).to_string();
+        let addr = if family == 10 {
+            // IPv6: format full 128-bit address
+            let mut octets = [0u8; 16];
+            octets.copy_from_slice(&dst_addr6);
+            std::net::Ipv6Addr::from(octets).to_string()
+        } else {
+            std::net::Ipv4Addr::from(dst_addr).to_string()
+        };
         let ev = obsidian_common::ConnectionEvent {
             id: uuid::Uuid::new_v4(),
             timestamp: chrono::Utc::now(),
