@@ -547,7 +547,7 @@ echo "--- Rebooting guest into pinned updated kernel $EXPECTED_UPDATED_KREL ---"
 set +e
 # Boot the pinned kernel directly with kexec to avoid GRUB default-selection
 # issues on the Fedora cloud image. Fall back to a normal reboot if needed.
-timeout 60 guest_ssh "sudo kexec -l /boot/vmlinuz-$EXPECTED_UPDATED_KREL --initrd=/boot/initramfs-$EXPECTED_UPDATED_KREL.img --reuse-cmdline && sudo systemctl kexec" >/dev/null 2>&1
+timeout 60 guest_ssh "sudo /usr/sbin/kexec -l /boot/vmlinuz-$EXPECTED_UPDATED_KREL --initrd=/boot/initramfs-$EXPECTED_UPDATED_KREL.img --reuse-cmdline && sudo systemctl kexec" >/dev/null 2>&1
 rc=$?
 if [ "$rc" -ne 0 ]; then
     echo "kexec direct boot failed (rc=$rc); falling back to systemctl reboot"
