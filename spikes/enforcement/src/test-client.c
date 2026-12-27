@@ -12,6 +12,8 @@
 #define CLIENT_ID "X"
 #endif
 
+static int send_mode = 0;
+
 static int do_connect(const char *ip, int port)
 {
     int s = socket(AF_INET, SOCK_STREAM, 0);
@@ -74,7 +76,6 @@ static int do_connect(const char *ip, int port)
 int main(int argc, char **argv)
 {
     int fork_mode = 0;
-    int send_mode = 0;
     int idx = 1;
     if (argc > 1 && strcmp(argv[1], "--fork") == 0) {
         fork_mode = 1;
