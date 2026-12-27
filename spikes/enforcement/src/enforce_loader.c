@@ -9,7 +9,6 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <sys/mount.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
 #include "enforcement_event.h"
@@ -18,6 +17,10 @@
 #define STATE_DIR "/var/tmp/obsidian-enforce"
 #define CGROUP_PATH "/sys/fs/cgroup/obsidian-spike-test"
 #define OBJ_PATH "/opt/obsidian-enforcement/enforcement_tracker.bpf.o"
+
+/* Reserved mark range for this disposable experiment. */
+#define OBSIDIAN_MARK_BASE 0x10000000u
+#define OBSIDIAN_MARK_LAST 0x1FFFFFFFu
 
 static volatile int keep_running = 1;
 static void on_sig(int s){ (void)s; keep_running = 0; }
@@ -80,7 +83,47 @@ static int handle_event(void *ctx, void *data, size_t size){
 
 static struct bpf_object *obj = NULL;
 
-static int do_load(void){
+static int open_pinned_map(const char *name){
+    char path[256];
+    snprintf(path, sizeof(path), "%s/%s", PIN_DIR, name);
+    return bpf_obj_get(path);
+}
+
+static int allocate_mark(__u32 *out){
+    int fd = open_pinned_map("mark_allocator");
+    if (fd < 0) { perror("open mark_allocator"); return -1; }
+    __u32 key = 0;
+    __u32 next = 0;
+    if (bpf_map_lookup_elem(fd, &key, &next) != 0)
+        next = OBSIDIAN_MARK_BASE;
+    if (next == 0)
+        next = OBSIDIAN_MARK_BASE;
+    if (next < OBSIDIAN_MARK_BASE || next > OBSIDIAN_MARK_LAST) {
+        fprintf(stderr, "mark allocator exhausted or invalid\n");
+        close(fd);
+        return -1;
+    }
+    __u32 mark = next;
+    next++;
+    if (next == 0)
+        next = OBSIDIAN_MARK_LAST + 1;
+    if (bpf_map_update_elem(fd, &key, &next, BPF_ANY) != 0) {
+        perror("update mark_allocator");
+        close(fd);
+        return -1;
+    }
+    close(fd);
+    *out = mark;
+    return 0;
+}
+
+static int nft_system(const char *cmd){
+    char buf[512];
+    snprintf(buf, sizeof(buf), "nft %s", cmd);
+    return system(buf);
+}
+
+static int do_load(int reopen){
     struct bpf_program *prog;
     struct bpf_link *link;
     int err;
@@ -101,6 +144,19 @@ static int do_load(void){
         char pinpath[256];
         snprintf(pinpath, sizeof(pinpath), "%s/%s", PIN_DIR, name);
         bpf_map__pin(m, pinpath);
+    }
+
+    /* Initialize allocator if needed. */
+    {
+        int afd = open_pinned_map("mark_allocator");
+        if (afd >= 0) {
+            __u32 key = 0, val = 0;
+            if (bpf_map_lookup_elem(afd, &key, &val) != 0 || val == 0) {
+                val = OBSIDIAN_MARK_BASE;
+                bpf_map_update_elem(afd, &key, &val, BPF_ANY);
+            }
+            close(afd);
+        }
     }
 
     bpf_object__for_each_program(prog, obj) {
@@ -143,20 +199,21 @@ static int do_load(void){
     return 0;
 }
 
-static int open_pinned_map(const char *name){
-    char path[256];
-    snprintf(path, sizeof(path), "%s/%s", PIN_DIR, name);
-    return bpf_obj_get(path);
-}
-
-static int do_approve(const char *name, __u32 mark, __u32 expiry_sec, __u32 gen){
+static int do_approve(const char *name, __u32 expiry_sec, __u32 gen){
     struct enf_ident id;
     if (load_ident(name, &id) != 0) {
         fprintf(stderr, "no identity for %s\n", name);
         return -1;
     }
+    __u32 mark = 0;
+    if (allocate_mark(&mark) != 0) {
+        fprintf(stderr, "mark allocation failed\n");
+        return -1;
+    }
+
     int fd = open_pinned_map("policy_map");
     if (fd < 0) { perror("open policy_map"); return -1; }
+
     struct enf_policy pol = {0};
     pol.allow = 1;
     pol.mark = mark;
@@ -174,21 +231,43 @@ static int do_approve(const char *name, __u32 mark, __u32 expiry_sec, __u32 gen)
         clock_gettime(CLOCK_MONOTONIC, &ts);
         pol.created_ns = (unsigned long long)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
     }
+
     if (bpf_map_update_elem(fd, &id, &pol, BPF_ANY) != 0) {
         perror("update policy");
         close(fd);
         return -1;
     }
-    close(fd);
+
     if (gen) {
         int gfd = open_pinned_map("policy_gen");
         if (gfd >= 0) {
             __u32 key = 0;
-            bpf_map_update_elem(gfd, &key, &gen, BPF_ANY);
+            if (bpf_map_update_elem(gfd, &key, &gen, BPF_ANY) != 0) {
+                perror("update policy_gen");
+                bpf_map_delete_elem(fd, &id);
+                close(gfd);
+                close(fd);
+                return -1;
+            }
             close(gfd);
         }
     }
-    printf("approved %s mark=%u expiry=%us gen=%u\n", name, mark, expiry_sec, gen);
+
+    char cmd[256];
+    if (expiry_sec)
+        snprintf(cmd, sizeof(cmd), "add element inet obsidian_test approved_marks { 0x%x timeout %us }", mark, expiry_sec);
+    else
+        snprintf(cmd, sizeof(cmd), "add element inet obsidian_test approved_marks { 0x%x }", mark);
+
+    if (nft_system(cmd) != 0) {
+        fprintf(stderr, "nftables update failed; rolling back BPF policy\n");
+        bpf_map_delete_elem(fd, &id);
+        close(fd);
+        return -1;
+    }
+
+    close(fd);
+    printf("approved %s mark=0x%x expiry=%us gen=%u\n", name, mark, expiry_sec, gen);
     return 0;
 }
 
@@ -200,7 +279,29 @@ static int do_revoke(const char *name){
     }
     int fd = open_pinned_map("policy_map");
     if (fd < 0) { perror("open policy_map"); return -1; }
-    bpf_map_delete_elem(fd, &id);
+
+    struct enf_policy pol;
+    memset(&pol, 0, sizeof(pol));
+    __u32 mark = 0;
+    if (bpf_map_lookup_elem(fd, &id, &pol) == 0)
+        mark = pol.mark;
+
+    /* Remove from nftables first. */
+    if (mark != 0) {
+        char cmd[256];
+        snprintf(cmd, sizeof(cmd), "delete element inet obsidian_test approved_marks { 0x%x }", mark);
+        if (nft_system(cmd) != 0) {
+            fprintf(stderr, "nftables deletion failed; BPF policy retained\n");
+            close(fd);
+            return -1;
+        }
+    }
+
+    if (bpf_map_delete_elem(fd, &id) != 0) {
+        fprintf(stderr, "BPF deletion failed after nftables deletion; reconciliation required\n");
+        close(fd);
+        return -1;
+    }
     close(fd);
     printf("revoked %s\n", name);
     return 0;
@@ -222,13 +323,12 @@ int main(int argc, char **argv){
         return 2;
     }
     if (strcmp(argv[1], "run") == 0) {
-        return do_load();
+        return do_load(0);
     }
     if (strcmp(argv[1], "approve") == 0) {
-        if (argc < 6) { fprintf(stderr, "approve name mark expiry gen\n"); return 2; }
+        if (argc < 5) { fprintf(stderr, "approve name expiry gen\n"); return 2; }
         return do_approve(argv[2], (unsigned)strtoul(argv[3],NULL,10),
-                          (unsigned)strtoul(argv[4],NULL,10),
-                          (unsigned)strtoul(argv[5],NULL,10));
+                          (unsigned)strtoul(argv[4],NULL,10));
     }
     if (strcmp(argv[1], "revoke") == 0) {
         if (argc < 3) { fprintf(stderr, "revoke name\n"); return 2; }
@@ -238,6 +338,6 @@ int main(int argc, char **argv){
         if (argc < 3) { fprintf(stderr, "setgen N\n"); return 2; }
         return do_setgen((unsigned)strtoul(argv[2],NULL,10));
     }
-    fprintf(stderr, "unknown command %s\n", argv[1]);
+    fprintf(stderr, "unknown command %s\n", argv[0]);
     return 2;
 }

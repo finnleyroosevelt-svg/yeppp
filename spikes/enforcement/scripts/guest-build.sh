@@ -12,8 +12,8 @@ clang "${BPF_CFLAGS[@]}" -c "$SRC/bpf/enforcement_tracker.bpf.c" -o "$BUILD/enfo
 
 gcc -O2 -Wall -Wextra -I"$SRC/bpf" "$SRC/src/enforce_loader.c" -o "$BUILD/enforce_loader" -lbpf -lelf -lz
 
-gcc -O2 -Wall -Wextra -Werror -DCLIENT_ID='"X"' "$REPO/tests/vm/src/test-client.c" -o "$BUILD/X"
-gcc -O2 -Wall -Wextra -Werror -DCLIENT_ID='"Y"' "$REPO/tests/vm/src/test-client.c" -o "$BUILD/Y"
+gcc -O2 -Wall -Wextra -Werror -DCLIENT_ID='"X"' "$SRC/src/test-client.c" -o "$BUILD/X"
+gcc -O2 -Wall -Wextra -Werror -DCLIENT_ID='"Y"' "$SRC/src/test-client.c" -o "$BUILD/Y"
 
 install -m 0644 "$BUILD/enforcement_tracker.bpf.o" /opt/obsidian-enforcement/enforcement_tracker.bpf.o
 install -m 0755 "$BUILD/enforce_loader" /opt/obsidian-enforcement/enforce_loader

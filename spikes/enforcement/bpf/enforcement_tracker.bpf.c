@@ -56,6 +56,13 @@ struct {
     __type(value, __u32);
 } policy_gen SEC(".maps");
 
+struct {
+    __uint(type, BPF_MAP_TYPE_ARRAY);
+    __uint(max_entries, 4);
+    __type(key, __u32);
+    __type(value, __u64);
+} diag_counters SEC(".maps");
+
 static __always_inline int ident_equal(const struct enf_ident *a,
                                        const struct enf_ident *b)
 {
@@ -192,14 +199,16 @@ int BPF_PROG(handle_fork, struct task_struct *parent, struct task_struct *child)
     if (!ok)
         return 0;
 
+    /* Create child task storage first; on failure leave child unknown. */
+    struct enf_ident *cts = (struct enf_ident *)bpf_task_storage_get(
+        &task_ident, child, &ident, BPF_LOCAL_STORAGE_GET_F_CREATE);
+    if (!cts)
+        return 0;
+    *cts = ident;
+
     key.tgid = BPF_CORE_READ(child, tgid);
     key.start_boottime = BPF_CORE_READ(child, start_boottime);
     bpf_map_update_elem(&proc_ident, &key, &ident, BPF_ANY);
-
-    struct enf_ident *cts = (struct enf_ident *)bpf_task_storage_get(
-        &task_ident, child, &ident, BPF_LOCAL_STORAGE_GET_F_CREATE);
-    if (cts)
-        *cts = ident;
 
     return 0;
 }
@@ -276,46 +285,41 @@ int handle_connect_enforce(struct bpf_sock_addr *ctx)
 
     if (has_recorded && mm_ok && !ident_equal(&recorded, &current_mm)) {
         ev.verdict = 0;
-        bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
         return 0;
     }
 
     if (!has_recorded) {
         ev.verdict = 0;
-        bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
         return 0;
     }
 
+    /* Policy scope is fixed to the test destination/port/protocol. */
     if (!(ev.dst_addr == TEST_DST_ADDR && ev.dst_port == bpf_htons(TEST_DST_PORT))) {
-        ev.verdict = 1;
-        bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
-        return 1;
+        ev.verdict = 0;
+        return 0;
     }
 
     lookup_key = recorded;
     pol = (struct enf_policy *)bpf_map_lookup_elem(&policy_map, &lookup_key);
     if (!pol || !pol->allow) {
         ev.verdict = 0;
-        bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
         return 0;
     }
 
     if (pol->version != ENF_POLICY_VERSION) {
         ev.verdict = 0;
-        bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
         return 0;
     }
 
     cur_gen = (__u32 *)bpf_map_lookup_elem(&policy_gen, &gen_idx);
     if (!cur_gen || pol->generation != *cur_gen) {
         ev.verdict = 0;
-        bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
         return 0;
     }
 
+    /* Expiry uses bpf_ktime_get_ns() to match userspace CLOCK_MONOTONIC. */
     if (pol->expiry_ns != 0 && bpf_ktime_get_ns() >= pol->expiry_ns) {
         ev.verdict = 0;
-        bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
         return 0;
     }
 
@@ -324,13 +328,15 @@ int handle_connect_enforce(struct bpf_sock_addr *ctx)
     if (ret != 0) {
         ev.verdict = 0;
         ev.err = ret;
-        bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
+        __u32 k = 0;
+        __u64 *c = bpf_map_lookup_elem(&diag_counters, &k);
+        if (c)
+            __sync_fetch_and_add(c, 1);
         return 0;
     }
 
     ev.verdict = 1;
     ev.mark = mark;
-    bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
     return 1;
 }
 
