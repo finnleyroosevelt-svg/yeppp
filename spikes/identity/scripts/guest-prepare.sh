@@ -20,7 +20,7 @@ dnf install -y --setopt=install_weak_deps=False \
     clang llvm libbpf-devel bpftool gcc glibc-devel \
     elfutils-libelf-devel zlib-devel btrfs-progs fsverity-utils \
     python3 gnupg2 util-linux curl tar iproute findutils diffutils \
-    procps-ng attr > "$LOG/dnf-install.log" 2>&1 || {
+    procps-ng attr kexec-tools > "$LOG/dnf-install.log" 2>&1 || {
         echo "FATAL: dnf install failed; see $LOG/dnf-install.log" >&2
         tail -80 "$LOG/dnf-install.log" >&2
         exit 1
