@@ -329,8 +329,15 @@ impl DaemonCore {
                 }
                 IpcResponse::Events(out)
             }
-            IpcRequest::EventsFollow { since: _ } => {
-                IpcResponse::EventStreamToken(Uuid::new_v4().to_string())
+            IpcRequest::EventsFollow { since } => {
+                // Return events since the given timestamp (streaming snapshot).
+                // The CLI can poll with increasing `since` values for live follow.
+                let events = self.events.lock().unwrap();
+                let mut out: Vec<ConnectionEvent> = events.iter().cloned().collect();
+                if let Some(s) = since {
+                    out.retain(|e| e.timestamp >= s);
+                }
+                IpcResponse::Events(out)
             }
             IpcRequest::MihomoStatus => IpcResponse::Mihomo(self.mihomo.status()),
             IpcRequest::MihomoStart => {

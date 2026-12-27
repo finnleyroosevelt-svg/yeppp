@@ -365,12 +365,16 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 }
             } else { print_resp(&resp, cli.json)?; }
             if follow {
-                // Poll loop
+                // Use EventsFollow for streaming
+                let mut last_ts = None;
                 loop {
                     std::thread::sleep(std::time::Duration::from_secs(2));
-                    let resp = send_request(&cli.socket, &IpcRequest::Events { since: None, limit: 10 })?;
+                    let resp = send_request(&cli.socket, &IpcRequest::EventsFollow { since: last_ts })?;
                     if let IpcResponse::Events(es) = resp {
-                        for e in es { println!("{} {} -> {}:{}", e.timestamp, e.comm, e.dst.addr, e.dst.port); }
+                        for e in &es { println!("{} {} -> {}:{}", e.timestamp, e.comm, e.dst.addr, e.dst.port); }
+                        if let Some(last) = es.last() {
+                            last_ts = Some(last.timestamp);
+                        }
                     }
                 }
             }
