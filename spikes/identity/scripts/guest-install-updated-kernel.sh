@@ -121,12 +121,28 @@ test -s "/boot/initramfs-$KREL.img" || {
     exit 1
 }
 echo "--- Setting default boot entry ---"
+entry_file="$(ls /boot/loader/entries/*"$KREL"*.conf 2>/dev/null | head -1)"
+entry_id="$(basename "$entry_file" .conf 2>/dev/null || true)"
+echo "BLS entry file: $entry_file"
+echo "BLS entry id: $entry_id"
+cat "$entry_file" 2>/dev/null || true
 if command -v grubby >/dev/null 2>&1; then
-    grubby --set-default "/boot/vmlinuz-$KREL"
+    grubby --set-default "/boot/vmlinuz-$KREL" || true
+fi
+# Fedora's grubenv can be a sparse Btrfs file that GRUB cannot update, so
+# recreate it as a normal file and point saved_entry at the new BLS entry.
+if command -v grub2-editenv >/dev/null 2>&1 && [ -n "$entry_id" ]; then
+    rm -f /boot/grub2/grubenv
+    grub2-editenv /boot/grub2/grubenv create
+    grub2-editenv /boot/grub2/grubenv set "saved_entry=$entry_id"
+    if command -v grub2-set-default >/dev/null 2>&1; then
+        grub2-set-default "$entry_id" || true
+    fi
+fi
+echo "--- grubenv after update ---"
+grub2-editenv /boot/grub2/grubenv list 2>/dev/null || true
+if command -v grubby >/dev/null 2>&1; then
     grubby --info=DEFAULT
-else
-    echo "FATAL: grubby not available; cannot pin default kernel entry" >&2
-    exit 1
 fi
 echo "Installed kernel RPMs:"
 rpm -q kernel kernel-core kernel-modules kernel-modules-core

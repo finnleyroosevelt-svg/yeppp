@@ -539,6 +539,8 @@ guest_ssh 'sudo cat /var/tmp/obs-identity/update-kernel/rpm-checksig.txt' \
     > "$ART/updated-kernel/rpm-checksig.txt" 2>/dev/null || true
 guest_ssh 'sudo cat /var/tmp/obs-identity/update-kernel/rpm-signatures.txt' \
     > "$ART/updated-kernel/rpm-signatures.txt" 2>/dev/null || true
+guest_ssh 'sudo cat /var/tmp/obs-identity/update-kernel/dracut.log' \
+    > "$ART/updated-kernel/dracut.log" 2>/dev/null || true
 
 CURRENT_PHASE="updated-kernel-reboot"
 echo "--- Rebooting guest into pinned updated kernel $EXPECTED_UPDATED_KREL ---"
