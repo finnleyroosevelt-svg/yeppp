@@ -9,16 +9,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: bpf-lsm-spike-${{ github.ref }}
+  group: bpf-lsm-spike-${{ github.ref }}-${{ matrix.fedora }}
   cancel-in-progress: false
 
 jobs:
-  bpf-lsm-fedora-44:
-    name: Fedora 44 BPF LSM experiment
+  bpf-lsm:
+    name: Fedora ${{ matrix.fedora }} BPF LSM experiment
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ['44', '45']
     env:
       QEMU_ACCEL: unknown
+      FEDORA_RELEASE: ${{ matrix.fedora }}
 
     steps:
       - name: Checkout repository
@@ -33,28 +38,76 @@ jobs:
           test -f "$CONFIG"
           ACCEL="$(sed -n 's/^QEMU_ACCEL=\([a-z][a-z]*\)$/\1/p' "$CONFIG")"
           case "$ACCEL" in
-            kvm) ;;
-            tcg) ;;
-            *) echo "FATAL: bad accel"; exit 1 ;;
+            kvm) MODE_LABEL="KVM (hardware virtualization)" ;;
+            tcg) MODE_LABEL="TCG (software emulation)" ;;
+            *)
+              echo "FATAL: $CONFIG must contain exactly one QEMU_ACCEL=kvm or QEMU_ACCEL=tcg line; got '$ACCEL'"
+              exit 1
+              ;;
           esac
           echo "QEMU_ACCEL=$ACCEL" >> "$GITHUB_ENV"
+          echo "ACCEL_LABEL=$MODE_LABEL" >> "$GITHUB_ENV"
+          {
+            echo "## Fedora ${{ matrix.fedora }} BPF LSM experiment"
+            echo ""
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Acceleration (committed config): \`${ACCEL}\` - ${MODE_LABEL}"
+            echo "- Fedora release: ${FEDORA_RELEASE}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Committed acceleration mode: $ACCEL ($MODE_LABEL)"
 
       - name: Install host test dependencies
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils genisoimage iproute2 tcpdump gcc libc6-dev openssh-client gnupg ca-certificates curl python3
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils genisoimage iproute2 tcpdump \
+            gcc libc6-dev openssh-client gnupg ca-certificates curl python3
 
-      - name: Run Fedora 44 BPF LSM experiment
+      - name: Check /dev/kvm
         run: |
           set -euo pipefail
-          bash spikes/bpf-lsm/scripts/run-bpf-lsm-vm.sh "$QEMU_ACCEL" "$RUNNER_TEMP/bpf-lsm-vm" "artifacts/bpf-lsm-fedora-44"
+          if [ ! -e /dev/kvm ]; then
+            echo "FATAL: /dev/kvm is not available on this runner"
+            exit 1
+          fi
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+            echo "FATAL: /dev/kvm is not readable and writable"
+            ls -l /dev/kvm
+            exit 1
+          fi
+          echo "/dev/kvm is available"
+          ls -l /dev/kvm
+
+      - name: Host preflight (KVM/CPU check)
+        run: |
+          set -euo pipefail
+          bash tests/vm/scripts/host-preflight.sh \
+            "$QEMU_ACCEL" "artifacts/bpf-lsm-fedora-${{ matrix.fedora }}/env"
+
+      - name: Verify Fedora cloud image signature and checksum
+        run: |
+          set -euo pipefail
+          bash tests/vm/scripts/verify-image.sh \
+            "tests/vm/images/fedora-${{ matrix.fedora }}.lock.json" \
+            "$RUNNER_TEMP/bpf-lsm" \
+            "artifacts/bpf-lsm-fedora-${{ matrix.fedora }}/env"
+
+      - name: Run Fedora ${{ matrix.fedora }} BPF LSM experiment
+        run: |
+          set -euo pipefail
+          bash spikes/bpf-lsm/scripts/run-bpf-lsm-vm.sh \
+            "${{ matrix.fedora }}" \
+            "$QEMU_ACCEL" \
+            "tests/vm/images/fedora-${{ matrix.fedora }}.lock.json" \
+            "$RUNNER_TEMP/bpf-lsm" \
+            "artifacts/bpf-lsm-fedora-${{ matrix.fedora }}"
 
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bpf-lsm-evidence-fedora-44
-          path: artifacts/bpf-lsm-fedora-44/
+          name: bpf-lsm-evidence-fedora-${{ matrix.fedora }}
+          path: artifacts/bpf-lsm-fedora-${{ matrix.fedora }}/
           if-no-files-found: error
           retention-days: 3
