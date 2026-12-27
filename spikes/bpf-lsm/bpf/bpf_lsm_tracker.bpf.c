@@ -4,6 +4,8 @@
 #include <bpf/bpf_tracing.h>
 #include <bpf/bpf_core_read.h>
 #include <bpf/bpf_endian.h>
+#include <linux/in.h>
+#include <errno.h>
 #include "enforcement_event.h"
 
 #define MAX_PROC 16384
@@ -178,7 +180,8 @@ int handle_exec(struct bpf_raw_tracepoint_args *ctx)
 
     if (bprm) {
         bf = BPF_CORE_READ(bprm, file);
-        read_file_ident(bf, &ev.bprm, &bprm_ok);
+        (void)bf;
+        (void)bprm_ok;
     }
     read_task_ident(task, &ev.mm, &mm_ok);
 
@@ -315,8 +318,8 @@ int BPF_PROG(handle_socket_sendmsg, struct socket *sock, struct msghdr *msg, int
         }
     }
     if (addr == 0 && sock && sock->sk) {
-        addr = BPF_CORE_READ(sock->sk, sk_daddr);
-        port = BPF_CORE_READ(sock->sk, sk_dport);
+        addr = BPF_CORE_READ(sock->sk, __sk_common.skc_daddr);
+        port = BPF_CORE_READ(sock->sk, __sk_common.skc_dport);
     }
 
     /* Only enforce the test destination; allow other traffic. */
