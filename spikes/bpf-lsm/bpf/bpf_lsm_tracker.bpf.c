@@ -240,7 +240,7 @@ int BPF_PROG(handle_fork, struct task_struct *parent, struct task_struct *child)
     return 0;
 }
 
-SEC("tracepoint/sched_process_exit")
+SEC("tracepoint/sched/sched_process_exit")
 int handle_exit(void *ctx)
 {
     struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
