@@ -22,6 +22,8 @@
 #define OBJ_PATH "/opt/obsidian-lsm-enforcement/bpf_lsm_tracker.bpf.o"
 
 static volatile int keep_running = 1;
+static int do_approve(const char *name, __u32 expiry_sec, __u32 gen);
+static int do_revoke(const char *name);
 static void on_sig(int s){ (void)s; keep_running = 0; }
 
 /* In-memory identity store: no /var/tmp file. */
