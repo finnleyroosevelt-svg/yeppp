@@ -161,7 +161,7 @@ static int load_tracker(const char *path, struct bpf_object **out_obj,
     }
     p = bpf_object__find_program_by_name(obj, "handle_connect_map");
     if (p)
-        bpf_program__set_autostart(p, false);
+        (void)bpf_program__set_autoload(p, false);
     err = bpf_object__load(obj);
     if (!err) {
         *used_connect = "handle_connect_task";
@@ -182,7 +182,7 @@ static int load_tracker(const char *path, struct bpf_object **out_obj,
         return (int)err;
     p = bpf_object__find_program_by_name(obj, "handle_connect_task");
     if (p)
-        bpf_program__set_autostart(p, false);
+        (void)bpf_program__set_autoload(p, false);
     err = bpf_object__load(obj);
     if (err) {
         fprintf(status,
