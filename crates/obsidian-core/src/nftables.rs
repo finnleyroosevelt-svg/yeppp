@@ -26,17 +26,25 @@ impl NftablesManager {
         let _ = Command::new("nft")
             .args(["add", "chain", "inet", &self.table, "obsidian_output"])
             .status();
-        // Flush both chains to remove any stale/duplicate rules (idempotent rebuild)
-        let _ = Command::new("nft")
-            .args(["flush", "chain", "inet", &self.table, "output"])
-            .status();
+
+        // Flush only obsidian_output to remove stale rules (preserve output chain hook)
         let _ = Command::new("nft")
             .args(["flush", "chain", "inet", &self.table, "obsidian_output"])
             .status();
-        // jump from output to obsidian_output
-        let _ = Command::new("nft")
-            .args(["add", "rule", "inet", &self.table, "output", "jump", "obsidian_output"])
-            .status();
+
+        // Add jump from output to obsidian_output only if not already present
+        let output_chain = Command::new("nft")
+            .args(["list", "chain", "inet", &self.table, "output"])
+            .output();
+        let has_jump = output_chain
+            .map(|o| String::from_utf8_lossy(&o.stdout).contains("jump obsidian_output"))
+            .unwrap_or(false);
+        if !has_jump {
+            let _ = Command::new("nft")
+                .args(["add", "rule", "inet", &self.table, "output", "jump", "obsidian_output"])
+                .status();
+        }
+
         // Allow loopback traffic
         let _ = Command::new("nft")
             .args(["add", "rule", "inet", &self.table, "obsidian_output", "oifname", "lo", "accept"])
