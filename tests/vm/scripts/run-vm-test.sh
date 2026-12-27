@@ -650,7 +650,7 @@ run_control() {
     echo "control=$control rx=$rx ry=$ry syn_count=$syn_count total_packets=$total_packets accepted_total=$accepted_total accepted_x=$accepted_x accepted_y=$accepted_y marker_x=$marker_x marker_y=$marker_y"
 
     if [ "$mode" = "allow" ]; then
-        assert_eq "$rx" "1" "Control $control client X exit code"
+        assert_eq "$rx" "0" "Control $control client X exit code"
         assert_eq "$ry" "0" "Control $control client Y exit code"
         assert_contains "$dir/client-X.out" "RESULT=SUCCESS" "Control $control client X result"
         assert_contains "$dir/client-Y.out" "RESULT=SUCCESS" "Control $control client Y result"
