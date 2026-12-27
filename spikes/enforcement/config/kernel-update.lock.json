@@ -1,0 +1,42 @@
+{
+  "fedora_release": "44",
+  "architecture": "x86_64",
+  "source": "official Fedora 44 stable updates repository",
+  "repo_url": "https://download.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/k/",
+  "kernel_release": "7.3.11-200.fc44.x86_64",
+  "kernel_version": "7.3.11",
+  "kernel_release_tag": "200.fc44",
+  "signing_key_fingerprint": "36F612DCF27F7D1A48A835E4DBFCF71C6D9F90A6",
+  "key_file": "tests/vm/keys/fedora-44-primary.asc",
+  "pinned_on": "2026-12-27",
+  "packages": [
+    {
+      "name": "kernel",
+      "nevra": "kernel-7.3.11-200.fc44.x86_64",
+      "filename": "kernel-7.3.11-200.fc44.x86_64.rpm",
+      "url": "https://download.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/k/kernel-7.3.11-200.fc44.x86_64.rpm",
+      "sha256": "ca68b039adabae561e65ee4f7281627c455a38590ec477dfe2fc3da9eb7581c1"
+    },
+    {
+      "name": "kernel-core",
+      "nevra": "kernel-core-7.3.11-200.fc44.x86_64",
+      "filename": "kernel-core-7.3.11-200.fc44.x86_64.rpm",
+      "url": "https://download.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/k/kernel-core-7.3.11-200.fc44.x86_64.rpm",
+      "sha256": "bdb3cb28cf7fde59d8691c6ac0df23476e36715c98e50e75fc2adf61e6381528"
+    },
+    {
+      "name": "kernel-modules",
+      "nevra": "kernel-modules-7.3.11-200.fc44.x86_64",
+      "filename": "kernel-modules-7.3.11-200.fc44.x86_64.rpm",
+      "url": "https://download.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/k/kernel-modules-7.3.11-200.fc44.x86_64.rpm",
+      "sha256": "de75f3f58d44a0de67a37a087419c053bc685e752adad7c418f671f005360df3"
+    },
+    {
+      "name": "kernel-modules-core",
+      "nevra": "kernel-modules-core-7.3.11-200.fc44.x86_64",
+      "filename": "kernel-modules-core-7.3.11-200.fc44.x86_64.rpm",
+      "url": "https://download.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64/Packages/k/kernel-modules-core-7.3.11-200.fc44.x86_64.rpm",
+      "sha256": "4d87e22bbb9edbbb226104c347b9c64f9c6a81cccd8901d7d693e8c432894197"
+    }
+  ]
+}
