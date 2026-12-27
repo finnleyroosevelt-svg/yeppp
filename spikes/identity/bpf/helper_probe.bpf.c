@@ -108,21 +108,27 @@ SEC("raw_tracepoint/sched_process_exec")
 int probe_raw(struct bpf_raw_tracepoint_args *ctx)
 {
     (void)ctx;
-    return probe_body(NULL);
+    /* Runtime value prevents the inode-storage branch from being folded out.
+     * For program types that reject the helper, the verifier reports the
+     * helper/program-type error before checking this pointer's BTF type. */
+    struct inode *inode = (struct inode *)bpf_get_current_task_btf();
+    return probe_body(inode);
 }
 #elif PROG_KIND == 1
 SEC("tracepoint/sched_process_fork")
 int probe_tp(void *ctx)
 {
     (void)ctx;
-    return probe_body(NULL);
+    struct inode *inode = (struct inode *)bpf_get_current_task_btf();
+    return probe_body(inode);
 }
 #elif PROG_KIND == 2
 SEC("cgroup/connect4")
 int probe_cg(struct bpf_sock_addr *ctx)
 {
     (void)ctx;
-    return probe_body(NULL);
+    struct inode *inode = (struct inode *)bpf_get_current_task_btf();
+    return probe_body(inode);
 }
 #elif PROG_KIND == 3
 SEC("lsm/bprm_check_security")

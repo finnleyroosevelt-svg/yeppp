@@ -178,11 +178,12 @@ int handle_exec(struct bpf_raw_tracepoint_args *ctx)
     return 0;
 }
 
-/* Raw fork tracepoint exposes the child task pointer for state inheritance. */
+/* Raw fork tracepoint propagates map state to the child task. */
 SEC("raw_tracepoint/sched_process_fork")
 int handle_fork_raw(struct bpf_raw_tracepoint_args *ctx)
 {
-    struct task_struct *parent = (struct task_struct *)ctx->args[0];
+    /* Raw tracepoint args are untrusted scalars; current is the parent task. */
+    struct task_struct *parent = (struct task_struct *)bpf_get_current_task_btf();
     struct task_struct *child = (struct task_struct *)ctx->args[1];
     struct id_ident ident = {};
     struct id_ident *ts;
@@ -206,11 +207,8 @@ int handle_fork_raw(struct bpf_raw_tracepoint_args *ctx)
     key.start_boottime = BPF_CORE_READ(child, start_boottime);
     bpf_map_update_elem(&proc_ident, &key, &ident, BPF_ANY);
 
-    struct id_ident init = ident;
-    struct id_ident *child_ts = (struct id_ident *)bpf_task_storage_get(
-        &task_ident, child, &init, BPF_LOCAL_STORAGE_GET_F_CREATE);
-    if (child_ts)
-        *child_ts = ident;
+    /* Child task pointer is not trusted in raw tracepoint context, so task
+     * storage cannot be seeded here; the PID+start_key map covers the child. */
     return 0;
 }
 
