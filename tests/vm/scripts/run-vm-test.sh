@@ -293,8 +293,8 @@ EOF
 SEED_DIR="$WORK_ROOT/seed"
 rm -rf "$SEED_DIR"
 mkdir -p "$SEED_DIR"
-cp "$WORK_ROOT/user-data" "$WORK_ROOT/meta-data" \
-    "$WORK_ROOT/network-config.yaml" "$SEED_DIR/"
+cp "$WORK_ROOT/user-data" "$WORK_ROOT/meta-data" "$SEED_DIR/"
+cp "$WORK_ROOT/network-config.yaml" "$SEED_DIR/network-config"
 genisoimage -quiet -output "$SEED" -volid cidata -joliet -rock "$SEED_DIR"
 ls -l "$SEED" | tee "$ART/env/cloud-init-seed.log"
 

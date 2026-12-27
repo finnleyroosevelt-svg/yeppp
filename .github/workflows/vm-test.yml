@@ -108,5 +108,5 @@ jobs:
         with:
           name: vm-evidence-fedora-${{ matrix.fedora }}-${{ env.QEMU_ACCEL }}-run${{ github.run_id }}-${{ job.status }}
           path: artifacts/vm-fedora-${{ matrix.fedora }}/
-          if-no-files-found: warning
+          if-no-files-found: error
           retention-days: 3
