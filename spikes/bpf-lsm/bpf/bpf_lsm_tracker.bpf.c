@@ -293,11 +293,33 @@ int BPF_PROG(handle_socket_connect, struct socket *sock, struct sockaddr *addres
         }
     }
 
-    if (!has_recorded)
+    if (!has_recorded) {
+        struct enf_event ev = {};
+        fill_common(&ev);
+        ev.type = ENF_EV_CONNECT;
+        ev.mm = recorded;
+        ev.dst_addr = addr;
+        ev.dst_port = port;
+        ev.family = AF_INET;
+        ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : 6;
+        ev.verdict = 1; /* denied */
+        bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
         return -EPERM;
+    }
 
-    if (!current_approved(&recorded))
+    if (!current_approved(&recorded)) {
+        struct enf_event ev = {};
+        fill_common(&ev);
+        ev.type = ENF_EV_CONNECT;
+        ev.mm = recorded;
+        ev.dst_addr = addr;
+        ev.dst_port = port;
+        ev.family = AF_INET;
+        ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : 6;
+        ev.verdict = 1; /* denied */
+        bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
         return -EPERM;
+    }
 
     return 0;
 }
@@ -355,11 +377,35 @@ int BPF_PROG(handle_socket_sendmsg, struct socket *sock, struct msghdr *msg, int
         }
     }
 
-    if (!has_recorded)
+    if (!has_recorded) {
+        struct enf_event ev = {};
+        fill_common(&ev);
+        ev.type = ENF_EV_CONNECT;
+        ev.mm = recorded;
+        ev.dst_addr = addr;
+        ev.dst_port = port;
+        ev.family = (addr == 0 ? 0 : AF_INET);
+        ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : (msg ? 0 : 0);
+        ev.verdict = 1;
+        if (addr != 0)
+            bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
         return -EPERM;
+    }
 
-    if (!current_approved(&recorded))
+    if (!current_approved(&recorded)) {
+        struct enf_event ev = {};
+        fill_common(&ev);
+        ev.type = ENF_EV_CONNECT;
+        ev.mm = recorded;
+        ev.dst_addr = addr;
+        ev.dst_port = port;
+        ev.family = 2;
+        ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : 0;
+        ev.verdict = 1;
+        if (addr != 0)
+            bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
         return -EPERM;
+    }
 
     return 0;
 }

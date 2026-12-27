@@ -16,12 +16,22 @@
 #include <bpf/bpf.h>
 #include "enforcement_event.h"
 
-#define PIN_DIR "/sys/fs/bpf/obsidian-lsm-spike/v1"
-#define SOCK_PATH "/tmp/obsidian-lsm-spike.sock"
-#define CGROUP_PATH "/sys/fs/cgroup/obsidian-lsm-spike-test"
-#define OBJ_PATH "/opt/obsidian-lsm-enforcement/bpf_lsm_tracker.bpf.o"
+static char g_pin_dir[512] = "/sys/fs/bpf/obsidian-lsm-spike/v1";
+static char g_sock_path[256] = "/tmp/obsidian-lsm-spike.sock";
+static char g_cgroup_path[256] = "/sys/fs/cgroup/obsidian-lsm-spike-test";
+static char g_obj_path[512] = "/opt/obsidian-lsm-enforcement/bpf_lsm_tracker.bpf.o";
+
+#define PIN_DIR g_pin_dir
+#define SOCK_PATH g_sock_path
+#define CGROUP_PATH g_cgroup_path
+#define OBJ_PATH g_obj_path
 
 static volatile int keep_running = 1;
+typedef void (*obsidian_bpf_event_cb)(void *, unsigned int, unsigned int, unsigned int, const char *, const struct enf_ident *, unsigned int, unsigned short, unsigned short, unsigned char);
+static obsidian_bpf_event_cb g_event_cb = NULL;
+static void *g_event_ctx = NULL;
+static int g_loaded = 0;
+static struct ring_buffer *g_ringbuf = NULL;
 static int do_approve(const char *name, __u32 expiry_sec, __u32 gen);
 static int do_revoke(const char *name);
 static void on_sig(int s){ (void)s; keep_running = 0; }
@@ -32,7 +42,15 @@ struct name_ident { char name[2]; struct enf_ident id; int valid; };
 static struct name_ident id_store[MAX_NAMES];
 
 static int ensure_dir(const char *p, mode_t m){ if (mkdir(p, m) == 0) return 0; if (errno == EEXIST) return 0; return -1; }
-static int ensure_pin_dir(void){ ensure_dir("/sys/fs/bpf/obsidian-lsm-spike", 0700); ensure_dir(PIN_DIR, 0700); return 0; }
+static int ensure_pin_dir(void){
+    char parent[512];
+    snprintf(parent, sizeof(parent), "%s", PIN_DIR);
+    char *slash = strrchr(parent, '/');
+    if (slash) *slash = '\0';
+    ensure_dir(parent, 0700);
+    ensure_dir(PIN_DIR, 0700);
+    return 0;
+}
 static int ensure_cgroup(void){ ensure_dir(CGROUP_PATH, 0755); return 0; }
 
 static int open_pinned_map(const char *name){
@@ -72,6 +90,9 @@ static int handle_event(void *ctx, void *data, size_t size){
                     (unsigned long long)ev->mm.subvol_id, ev->mm.generation);
         }
     }
+    if (g_event_cb)
+        g_event_cb(g_event_ctx, ev->type, ev->pid, ev->tgid, ev->comm, &ev->mm,
+                   ev->dst_addr, ev->dst_port, ev->family, ev->protocol);
     return 0;
 }
 
@@ -140,71 +161,117 @@ static int do_load(int reopen){
         bpf_map_update_elem(mapfd, &key, &val, BPF_ANY);
     }
 
-    struct ring_buffer *rb = ring_buffer__new(bpf_object__find_map_fd_by_name(obj, "events"), handle_event, NULL, NULL);
-    if (!rb) { fprintf(stderr, "ringbuf open failed\n"); }
+    g_ringbuf = ring_buffer__new(bpf_object__find_map_fd_by_name(obj, "events"), handle_event, NULL, NULL);
+    if (!g_ringbuf) { fprintf(stderr, "ringbuf open failed\n"); }
 
-    signal(SIGTERM, on_sig);
-    signal(SIGINT, on_sig);
+    g_loaded = 1;
+    return 0;
+}
 
-    int srv = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (srv >= 0) {
-        struct sockaddr_un saddr;
-        memset(&saddr, 0, sizeof(saddr));
-        saddr.sun_family = AF_UNIX;
-        strncpy(saddr.sun_path, SOCK_PATH, sizeof(saddr.sun_path)-1);
-        unlink(SOCK_PATH);
-        if (bind(srv, (struct sockaddr *)&saddr, sizeof(saddr)) == 0 && listen(srv, 16) == 0) {
-            fcntl(srv, F_SETFL, O_NONBLOCK);
-        } else {
-            close(srv); srv = -1;
-        }
-    }
 
+int obsidian_bpf_init(const char *obj_path, const char *pin_dir, const char *cgroup_path,
+                      obsidian_bpf_event_cb cb, void *ctx)
+{
+    if (g_loaded)
+        return 0;
+    if (obj_path && obj_path[0])
+        snprintf(g_obj_path, sizeof(g_obj_path), "%s", obj_path);
+    if (pin_dir && pin_dir[0])
+        snprintf(g_pin_dir, sizeof(g_pin_dir), "%s", pin_dir);
+    if (cgroup_path && cgroup_path[0])
+        snprintf(g_cgroup_path, sizeof(g_cgroup_path), "%s", cgroup_path);
+    g_event_cb = cb;
+    g_event_ctx = ctx;
+    keep_running = 1;
+    if (do_load(0) != 0)
+        return -1;
+    return 0;
+}
+
+int obsidian_bpf_run(void)
+{
     while (keep_running) {
-        if (rb) ring_buffer__poll(rb, 100);
-        if (srv >= 0) {
-            int cfd = accept(srv, NULL, NULL);
-            if (cfd >= 0) {
-                char cbuf[256];
-                memset(cbuf, 0, sizeof(cbuf));
-                ssize_t cr = read(cfd, cbuf, sizeof(cbuf)-1);
-                if (cr > 0) {
-                    char cmd[16] = {0}, name[8] = {0};
-                    unsigned exp = 0, gen = 0;
-                    if (sscanf(cbuf, "%15s %7s %u %u", cmd, name, &exp, &gen) >= 1) {
-                        int r = 0;
-                        char reply[256];
-                        if (strcmp(cmd, "approve") == 0) {
-                            r = do_approve(name, exp, gen);
-                        } else if (strcmp(cmd, "revoke") == 0) {
-                            r = do_revoke(name);
-                        } else if (strcmp(cmd, "setgen") == 0) {
-                            int fd = open_pinned_map("policy_gen");
-                            if (fd >= 0) {
-                                __u32 key = 0, g = gen;
-                                bpf_map_update_elem(fd, &key, &g, BPF_ANY);
-                                close(fd);
-                                r = 0;
-                            } else r = -1;
-                        } else {
-                            r = -1;
-                        }
-                        if (r == 0) snprintf(reply, sizeof(reply), "OK\n");
-                        else snprintf(reply, sizeof(reply), "ERR %d\n", r);
-                        write(cfd, reply, strlen(reply));
-                    }
-                }
-                close(cfd);
-            }
-        }
+        if (g_ringbuf)
+            ring_buffer__poll(g_ringbuf, 100);
         usleep(10000);
     }
-
-    if (srv >= 0) { close(srv); unlink(SOCK_PATH); }
-
-    ring_buffer__free(rb);
-    bpf_object__close(obj);
     return 0;
+}
+
+void obsidian_bpf_stop(void)
+{
+    keep_running = 0;
+}
+
+int obsidian_bpf_approve(const struct enf_ident *id, unsigned int expiry_sec, unsigned int gen)
+{
+    if (!id)
+        return -1;
+    int fd = open_pinned_map("policy_map");
+    if (fd < 0) {
+        perror("open policy_map");
+        return -1;
+    }
+    struct enf_policy pol = {0};
+    pol.allow = 1;
+    pol.mark = 0;
+    if (expiry_sec) {
+        struct timespec ts;
+        clock_gettime(CLOCK_BOOTTIME, &ts);
+        pol.expiry_ns = (unsigned long long)ts.tv_sec * 1000000000ULL + ts.tv_nsec +
+                        (unsigned long long)expiry_sec * 1000000000ULL;
+    }
+    pol.generation = gen;
+    pol.version = ENF_POLICY_VERSION;
+    {
+        struct timespec ts;
+        clock_gettime(CLOCK_BOOTTIME, &ts);
+        pol.created_ns = (unsigned long long)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
+    }
+    if (bpf_map_update_elem(fd, id, &pol, BPF_ANY) != 0) {
+        perror("update policy");
+        close(fd);
+        return -1;
+    }
+    if (gen) {
+        int gfd = open_pinned_map("policy_gen");
+        if (gfd >= 0) {
+            __u32 key = 0;
+            if (bpf_map_update_elem(gfd, &key, &gen, BPF_ANY) != 0) {
+                perror("update policy_gen");
+                bpf_map_delete_elem(fd, id);
+                close(gfd);
+                close(fd);
+                return -1;
+            }
+            close(gfd);
+        }
+    }
+    close(fd);
+    return 0;
+}
+
+int obsidian_bpf_revoke(const struct enf_ident *id)
+{
+    if (!id)
+        return -1;
+    int fd = open_pinned_map("policy_map");
+    if (fd < 0) {
+        perror("open policy_map");
+        return -1;
+    }
+    if (bpf_map_delete_elem(fd, id) != 0) {
+        fprintf(stderr, "BPF deletion failed; reconciliation required\n");
+        close(fd);
+        return -1;
+    }
+    close(fd);
+    return 0;
+}
+
+int obsidian_bpf_loaded(void)
+{
+    return g_loaded;
 }
 
 static int do_approve(const char *name, __u32 expiry_sec, __u32 gen){
@@ -307,12 +374,17 @@ static int client_send_command(const char *cmdline) {
     return rc;
 }
 
+#ifndef OBSIDIAN_BPF_LIBRARY
 int main(int argc, char **argv){
     if (argc < 2) {
         fprintf(stderr, "usage: %s run|approve|revoke|setgen ...\n", argv[0]);
         return 2;
     }
-    if (strcmp(argv[1], "run") == 0) return do_load(0);
+    if (strcmp(argv[1], "run") == 0) {
+        if (obsidian_bpf_init(OBJ_PATH, PIN_DIR, CGROUP_PATH, NULL, NULL) != 0)
+            return 1;
+        return obsidian_bpf_run();
+    }
     if (strcmp(argv[1], "approve") == 0) {
         if (argc < 5) { fprintf(stderr, "approve name expiry gen\n"); return 2; }
         char cmd[256];
@@ -334,3 +406,4 @@ int main(int argc, char **argv){
     fprintf(stderr, "unknown command %s\n", argv[0]);
     return 2;
 }
+#endif

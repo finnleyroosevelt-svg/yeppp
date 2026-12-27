@@ -2,11 +2,13 @@ use obsidian_common::{
     ConnectionEvent, DaemonStatus, DiagnosticsInfo, FirewallRule, IpcRequest, IpcResponse,
     PendingDecision, Result, RuleFilter, Verdict, API_VERSION,
 };
+use crate::identity_resolver;
 use crate::mihomo::MihomoSupervisor;
+use obsidian_bpf::{BpfEventHandler, BpfManager, EnfIdent};
 use crate::nftables::NftablesManager;
 use crate::storage::Storage;
 use chrono::{Duration, Utc};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::time::Instant;
 use uuid::Uuid;
@@ -23,6 +25,8 @@ pub struct DaemonCore {
     pub version: String,
     pub ringbuf_drops: Mutex<u64>,
     pub ebpf_attached: Mutex<bool>,
+    pub bpf: Mutex<Option<BpfManager<DaemonCore>>>,
+    pub bpf_identities: Mutex<HashMap<EnfIdent, obsidian_common::AppIdentity>>,
     pub max_pending: usize,
     pub max_events: usize,
 }
@@ -44,6 +48,8 @@ impl DaemonCore {
             version: API_VERSION.to_string(),
             ringbuf_drops: Mutex::new(0),
             ebpf_attached: Mutex::new(false),
+            bpf: Mutex::new(None),
+            bpf_identities: Mutex::new(HashMap::new()),
             max_pending: 1024,
             max_events: 10000,
         }
@@ -109,6 +115,9 @@ impl DaemonCore {
                 let _ = self.nft.apply_rule(&rule);
                 self.rules.lock().unwrap().push(rule.clone());
                 let _ = self.storage.save_rule(&rule);
+                if let Some(app) = rule.identity.clone() {
+                    self.refresh_bpf_for_identity(&app);
+                }
                 IpcResponse::Rule(rule)
             }
             IpcRequest::RulesUpdate { id, update } => {
@@ -134,6 +143,9 @@ impl DaemonCore {
                     for rr in self.rules.lock().unwrap().iter() {
                         if rr.enabled { let _ = self.nft.apply_rule(rr); }
                     }
+                    if let Some(app) = cloned.identity.clone() {
+                        self.refresh_bpf_for_identity(&app);
+                    }
                     IpcResponse::Rule(cloned)
                 } else {
                     IpcResponse::Error { code: "NOT_FOUND".into(), message: format!("rule {}", id) }
@@ -151,6 +163,9 @@ impl DaemonCore {
                     drop(rules);
                     let _ = self.storage.save_rule(&cloned);
                     let _ = self.nft.apply_rule(&cloned);
+                    if let Some(app) = cloned.identity.clone() {
+                        self.refresh_bpf_for_identity(&app);
+                    }
                     IpcResponse::Rule(cloned)
                 } else {
                     IpcResponse::Error { code: "NOT_FOUND".into(), message: format!("rule {}", id) }
@@ -167,6 +182,9 @@ impl DaemonCore {
                     let cloned = r.clone();
                     drop(rules);
                     let _ = self.storage.save_rule(&cloned);
+                    if let Some(app) = cloned.identity.clone() {
+                        self.refresh_bpf_for_identity(&app);
+                    }
                     IpcResponse::Rule(cloned)
                 } else {
                     IpcResponse::Error { code: "NOT_FOUND".into(), message: format!("rule {}", id) }
@@ -176,8 +194,14 @@ impl DaemonCore {
                 if !is_admin(peer.uid) {
                     return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() };
                 }
+                let removed = { self.rules.lock().unwrap().iter().find(|r| r.id == id).cloned() };
                 self.rules.lock().unwrap().retain(|r| r.id != id);
                 let _ = self.storage.delete_rule(id);
+                if let Some(r) = removed {
+                    if let Some(app) = r.identity {
+                        self.refresh_bpf_for_identity(&app);
+                    }
+                }
                 IpcResponse::Ok
             }
             IpcRequest::PendingList => {
@@ -240,6 +264,9 @@ impl DaemonCore {
                 self.rules.lock().unwrap().push(rule.clone());
                 let _ = self.storage.save_rule(&rule);
                 let _ = self.nft.apply_rule(&rule);
+                if let Some(app) = rule.identity.clone() {
+                    self.refresh_bpf_for_identity(&app);
+                }
                 IpcResponse::Ok
             }
             IpcRequest::PendingDeny { id, duration } => {
@@ -247,13 +274,44 @@ impl DaemonCore {
                     return IpcResponse::Error { code: "UNAUTHORIZED".into(), message: "admin required".into() };
                 }
                 let mut pending = self.pending.lock().unwrap();
-                if let Some(idx) = pending.iter().position(|p| p.id == id) {
+                let pd_opt = if let Some(idx) = pending.iter().position(|p| p.id == id) {
                     let pd = pending.remove(idx).unwrap();
                     let _ = self.storage.delete_pending(pd.id);
-                }
-                // add deny rule
-                // best-effort: find connection info unavailable after removal; skip rule creation for deny of pending
-                let _ = duration;
+                    Some(pd)
+                } else {
+                    None
+                };
+                drop(pending);
+                let pd = match pd_opt {
+                    Some(p) => p,
+                    None => return IpcResponse::Error { code: "NOT_FOUND".into(), message: format!("pending {}", id) },
+                };
+                let conn = &pd.connection;
+                let expires = match duration {
+                    obsidian_common::RuleDuration::Temporary { expires } => Some(expires),
+                    _ => None,
+                };
+                let rule = obsidian_common::FirewallRule {
+                    id: Uuid::new_v4(),
+                    name: format!("deny {}", conn.comm),
+                    enabled: true,
+                    action: obsidian_common::RuleAction::Deny,
+                    duration,
+                    identity: conn.identity.clone(),
+                    scope: obsidian_common::RuleScope::System,
+                    protocol: Some(conn.protocol),
+                    family: Some(conn.family),
+                    dst: Some(conn.dst.clone()),
+                    port: Some(conn.dst.port),
+                    uid: Some(conn.uid),
+                    created_at: Utc::now(),
+                    updated_at: Utc::now(),
+                    hit_count: 0,
+                    expires_at: expires,
+                };
+                self.rules.lock().unwrap().push(rule.clone());
+                let _ = self.storage.save_rule(&rule);
+                let _ = self.nft.apply_rule(&rule);
                 IpcResponse::Ok
             }
             IpcRequest::Events { since, limit } => {
@@ -317,8 +375,9 @@ impl DaemonCore {
         drop(events);
 
         // If no allow rule matched, create pending decision (unknown app)
+        let has_matching_rule = self.rules.lock().unwrap().iter().any(|r| r.enabled && rule_matches(r, &ev));
         let has_allow = self.rules.lock().unwrap().iter().any(|r| r.enabled && rule_matches(r, &ev) && r.action == obsidian_common::RuleAction::Allow);
-        if !has_allow {
+        if !has_matching_rule && !has_allow {
             let now = Utc::now();
             let pd = PendingDecision {
                 id: Uuid::new_v4(),
@@ -340,6 +399,14 @@ impl DaemonCore {
         }
     }
 
+
+    pub fn attach_bpf(self: &std::sync::Arc<Self>, obj_path: &str) -> obsidian_common::Result<()> {
+        let mgr = BpfManager::start(self.clone(), obj_path)?;
+        *self.bpf.lock().unwrap() = Some(mgr);
+        *self.ebpf_attached.lock().unwrap() = true;
+        Ok(())
+    }
+
     pub fn reconcile_firewall(&self) -> Result<()> {
         self.nft.ensure_base()?;
         self.nft.remove_all_obsidian_rules()?;
@@ -349,6 +416,66 @@ impl DaemonCore {
             }
         }
         Ok(())
+    }
+
+    fn enf_idents_for_identity(&self, app: &obsidian_common::AppIdentity) -> Vec<EnfIdent> {
+        self.bpf_identities
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, a)| *a == app)
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    fn refresh_bpf_for_identity(&self, app: &obsidian_common::AppIdentity) {
+        let allow_rules: Vec<obsidian_common::FirewallRule> = self
+            .rules
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| {
+                r.enabled
+                    && r.action == obsidian_common::RuleAction::Allow
+                    && r.identity.as_ref() == Some(app)
+            })
+            .cloned()
+            .collect();
+        let idents = self.enf_idents_for_identity(app);
+        let mgr_guard = self.bpf.lock().unwrap();
+        if let Some(mgr) = mgr_guard.as_ref() {
+            if allow_rules.is_empty() {
+                for id in &idents {
+                    let _ = mgr.revoke(id);
+                }
+            } else {
+                let now = Utc::now();
+                let mut expiry = 0u32;
+                let mut permanent = false;
+                for r in &allow_rules {
+                    match r.duration {
+                        obsidian_common::RuleDuration::Permanent
+                        | obsidian_common::RuleDuration::Session => {
+                            permanent = true;
+                        }
+                        obsidian_common::RuleDuration::Temporary { expires } => {
+                            if !permanent {
+                                let secs = (*expires - now).num_seconds().max(0) as u32;
+                                if secs > expiry {
+                                    expiry = secs;
+                                }
+                            }
+                        }
+                    }
+                }
+                if permanent {
+                    expiry = 0;
+                }
+                for id in &idents {
+                    let _ = mgr.approve(id, expiry, 0);
+                }
+            }
+        }
     }
 
     pub fn expire_pending(&self) {
@@ -361,6 +488,129 @@ impl DaemonCore {
         }
     }
 }
+
+
+impl BpfEventHandler for DaemonCore {
+    fn on_bpf_event(
+        &self,
+        ev_type: u32,
+        pid: u32,
+        tgid: u32,
+        comm: String,
+        ident: Option<EnfIdent>,
+        dst_addr: u32,
+        dst_port: u16,
+        family: u16,
+        protocol: u8,
+    ) {
+        const ENF_EV_EXEC: u32 = 1;
+        const ENF_EV_CONNECT: u32 = 4;
+
+        if ev_type == ENF_EV_EXEC {
+            if let Some(id) = ident {
+                let app = if let Ok(p) = identity_resolver::resolve_process(pid) {
+                    identity_resolver::identity_from_process(&p)
+                } else {
+                    obsidian_common::AppIdentity::Unknown { comm: comm.clone(), uid: 0 }
+                };
+                self.bpf_identities.lock().unwrap().insert(id, app.clone());
+                self.refresh_bpf_for_identity(&app);
+            }
+            return;
+        }
+
+        if ev_type != ENF_EV_CONNECT {
+            return;
+        }
+
+        let (uid, gid, cgroup_id) = identity_resolver::resolve_process(pid)
+            .map(|p| (p.uid, p.gid, p.cgroup_id))
+            .unwrap_or((0, 0, 0));
+
+        let app = if let Some(id) = ident {
+            let cached = self.bpf_identities.lock().unwrap().get(&id).cloned();
+            cached.unwrap_or_else(|| {
+                if let Ok(p) = identity_resolver::resolve_process(pid) {
+                    identity_resolver::identity_from_process(&p)
+                } else {
+                    obsidian_common::AppIdentity::Unknown { comm: comm.clone(), uid }
+                }
+            })
+        } else if let Ok(p) = identity_resolver::resolve_process(pid) {
+            identity_resolver::identity_from_process(&p)
+        } else {
+            obsidian_common::AppIdentity::Unknown { comm: comm.clone(), uid }
+        };
+
+        let proto = match protocol {
+            6 => obsidian_common::Protocol::Tcp,
+            17 => obsidian_common::Protocol::Udp,
+            x => obsidian_common::Protocol::Other(x),
+        };
+        let fam = if family == 10 {
+            obsidian_common::AddressFamily::V6
+        } else {
+            obsidian_common::AddressFamily::V4
+        };
+        let addr = std::net::Ipv4Addr::from(dst_addr).to_string();
+        let ev = obsidian_common::ConnectionEvent {
+            id: uuid::Uuid::new_v4(),
+            timestamp: chrono::Utc::now(),
+            pid,
+            tgid,
+            uid,
+            gid,
+            cgroup_id,
+            comm: comm.clone(),
+            identity: Some(app.clone()),
+            protocol: proto,
+            family: fam,
+            dst: obsidian_common::Destination { addr: addr.clone(), port: dst_port, family: fam },
+            socket_cookie: 0,
+            identity_verified: ident.is_some(),
+            verdict: obsidian_common::Verdict::Deny,
+        };
+
+        // Deduplicate pending decisions for the same identity and destination.
+        let mut pending = self.pending.lock().unwrap();
+        let has_matching_rule = self.rules.lock().unwrap().iter().any(|r| r.enabled && rule_matches(r, &ev));
+        let duplicate = pending.iter().any(|p| {
+            !p.resolved
+                && p.connection.identity == ev.identity
+                && p.connection.dst.addr == ev.dst.addr
+                && p.connection.dst.port == ev.dst.port
+        });
+        if has_matching_rule || duplicate {
+            drop(pending);
+        } else {
+            let now = chrono::Utc::now();
+            let pd = obsidian_common::PendingDecision {
+                id: uuid::Uuid::new_v4(),
+                created_at: now,
+                expires_at: now + chrono::Duration::minutes(10),
+                connection: ev.clone(),
+                suggested_identity: Some(app),
+                resolved: false,
+                resolution: None,
+            };
+            if pending.len() >= self.max_pending {
+                pending.pop_front();
+            }
+            pending.push_back(pd.clone());
+            drop(pending);
+            let _ = self.storage.save_pending(&pd);
+        }
+
+        let mut events = self.events.lock().unwrap();
+        if events.len() >= self.max_events {
+            events.pop_front();
+        }
+        events.push_back(ev.clone());
+        drop(events);
+        let _ = self.storage.append_event(&ev);
+    }
+}
+
 
 fn is_admin(uid: u32) -> bool {
     uid == 0

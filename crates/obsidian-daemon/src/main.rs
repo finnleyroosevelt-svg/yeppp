@@ -42,6 +42,9 @@ async fn main() -> anyhow::Result<()> {
     if let Err(e) = core.reconcile_firewall() {
         error!("reconcile failed: {}", e);
     }
+    if let Err(e) = core.attach_bpf("/usr/lib/obsidian/bpf_lsm_tracker.bpf.o") {
+        error!("bpf attach failed: {}", e);
+    }
 
     // Write mihomo config if missing
     if !std::path::Path::new(&args.mihomo_config).exists() {

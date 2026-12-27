@@ -6,6 +6,7 @@ members = [
     "crates/obsidian-daemon",
     "crates/obsidianctl",
     "crates/obsidian-ebpf-common",
+    "crates/obsidian-bpf",
 ]
 default-members = ["crates/obsidian-daemon", "crates/obsidianctl"]
 

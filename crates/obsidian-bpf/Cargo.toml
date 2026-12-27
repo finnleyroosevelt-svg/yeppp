@@ -1,0 +1,12 @@
+[package]
+name = "obsidian-bpf"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+obsidian-common = { path = "../obsidian-common" }
+
+[build-dependencies]
+cc = "1"
