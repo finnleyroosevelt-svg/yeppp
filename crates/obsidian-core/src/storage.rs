@@ -11,6 +11,22 @@ impl Storage {
     const SCHEMA_VERSION: i64 = 1;
 
     fn run_migrations(conn: &Connection) -> Result<()> {
+        // Wrap all migrations in a transaction for atomicity
+        conn.execute_batch("BEGIN IMMEDIATE;").map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        let result = Self::run_migrations_inner(conn);
+        match result {
+            Ok(()) => {
+                conn.execute_batch("COMMIT;").map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+                Ok(())
+            }
+            Err(e) => {
+                let _ = conn.execute_batch("ROLLBACK;");
+                Err(e)
+            }
+        }
+    }
+
+    fn run_migrations_inner(conn: &Connection) -> Result<()> {
         // Ensure meta table exists for version tracking
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
@@ -69,7 +85,16 @@ impl Storage {
         let conn = Connection::open(path).map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")
             .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
-        // Run versioned migrations
+
+        // Integrity check: fail closed on corrupt database
+        let integrity: String = conn
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        if integrity != "ok" {
+            return Err(ObsidianError::Sqlite(format!("database integrity check failed: {}", integrity)));
+        }
+
+        // Run versioned migrations (transactional)
         Self::run_migrations(&conn)?;
         Ok(Self { conn: Mutex::new(conn) })
     }
