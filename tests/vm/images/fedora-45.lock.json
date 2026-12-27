@@ -1,0 +1,18 @@
+{
+  "fedora_release": "45",
+  "architecture": "x86_64",
+  "variant": "Fedora Cloud Base Generic",
+  "image_version": "45-1.4",
+  "image_name": "Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2",
+  "image_url": "https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2",
+  "image_size_bytes": 606732288,
+  "sha256": "50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0",
+  "checksum_file_name": "Fedora-Cloud-45-1.4-x86_64-CHECKSUM",
+  "checksum_url": "https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-45-1.4-x86_64-CHECKSUM",
+  "signing_key_uid": "Fedora (45) <fedora-45-primary@fedoraproject.org>",
+  "signing_key_fingerprint": "4F50A6114CD5C6976A7F1179655A4B02F577861E",
+  "key_file": "tests/vm/keys/fedora-45-primary.asc",
+  "fingerprint_trusted_source": "https://fedoraproject.org/security",
+  "official_keyring_url": "https://fedoraproject.org/fedora.gpg",
+  "pinned_on": "2026-12-27"
+}

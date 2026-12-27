@@ -1,0 +1,112 @@
+name: Fedora VM test harness
+
+# Boots real Fedora 44 and Fedora 45 cloud guests with QEMU and tests
+# in-guest nftables drop with an external host TAP packet capture.
+#
+# Acceleration comes ONLY from the committed file
+# tests/vm/config/acceleration.env (QEMU_ACCEL=kvm or QEMU_ACCEL=tcg).
+# The workflow never switches accelerators automatically.
+
+on:
+  push:
+    branches: [vm-test-harness]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vm-test-harness-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  vm-test:
+    name: Fedora ${{ matrix.fedora }} VM test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ['44', '45']
+    env:
+      QEMU_ACCEL: unknown
+      FEDORA_RELEASE: ${{ matrix.fedora }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Load committed acceleration configuration
+        run: |
+          set -euo pipefail
+          CONFIG="tests/vm/config/acceleration.env"
+          test -f "$CONFIG"
+          ACCEL="$(sed -n 's/^QEMU_ACCEL=\([a-z][a-z]*\)$/\1/p' "$CONFIG")"
+          case "$ACCEL" in
+            kvm) MODE_LABEL="KVM (hardware virtualization)" ;;
+            tcg) MODE_LABEL="TCG (software emulation)" ;;
+            *)
+              echo "FATAL: $CONFIG must contain exactly one QEMU_ACCEL=kvm or QEMU_ACCEL=tcg line; got '$ACCEL'"
+              exit 1
+              ;;
+          esac
+          echo "QEMU_ACCEL=$ACCEL" >> "$GITHUB_ENV"
+          echo "ACCEL_LABEL=$MODE_LABEL" >> "$GITHUB_ENV"
+          {
+            echo "## Fedora ${{ matrix.fedora }} VM test"
+            echo ""
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Acceleration (committed config): \`${ACCEL}\` - ${MODE_LABEL}"
+            echo "- Fedora release: ${FEDORA_RELEASE}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Committed acceleration mode: $ACCEL ($MODE_LABEL)"
+
+      - name: Install host test dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 qemu-utils genisoimage \
+            tcpdump iproute2 gcc libc6-dev openssh-client gnupg \
+            ca-certificates curl python3
+
+      - name: Host preflight (KVM/CPU check)
+        run: |
+          set -euo pipefail
+          bash tests/vm/scripts/host-preflight.sh \
+            "$QEMU_ACCEL" "artifacts/vm-fedora-${{ matrix.fedora }}/env"
+
+      - name: Verify Fedora cloud image signature and checksum
+        run: |
+          set -euo pipefail
+          bash tests/vm/scripts/verify-image.sh \
+            "tests/vm/images/fedora-${{ matrix.fedora }}.lock.json" \
+            "$RUNNER_TEMP/vm" \
+            "artifacts/vm-fedora-${{ matrix.fedora }}/env"
+
+      - name: Build test client X/Y and peer server
+        run: |
+          set -euo pipefail
+          bash tests/vm/scripts/build-binaries.sh "$RUNNER_TEMP/vm/bin" \
+            | tee "artifacts/vm-fedora-${{ matrix.fedora }}/env/build-binaries.txt"
+
+      - name: Run Fedora ${{ matrix.fedora }} VM controls
+        run: |
+          set -euo pipefail
+          bash tests/vm/scripts/run-vm-test.sh \
+            "${{ matrix.fedora }}" \
+            "$QEMU_ACCEL" \
+            "tests/vm/images/fedora-${{ matrix.fedora }}.lock.json" \
+            "$RUNNER_TEMP/vm" \
+            "artifacts/vm-fedora-${{ matrix.fedora }}"
+
+      - name: Upload VM test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vm-evidence-fedora-${{ matrix.fedora }}-${{ env.QEMU_ACCEL }}-run${{ github.run_id }}-${{ job.status }}
+          path: artifacts/vm-fedora-${{ matrix.fedora }}/
+          if-no-files-found: warning
+          retention-days: 3
