@@ -58,13 +58,13 @@ done < "$WORK/package-list.tsv"
 echo "--- Verifying RPM OpenPGP signatures against pinned Fedora key ---"
 echo "STEP=deearmor_key"
 timeout 60 gpg --batch --yes --dearmor --output "$WORK/fedora-44-primary.gpg" "$KEY"
-echo "STEP=rpmdb_init"
-timeout 60 rpm --dbpath "$WORK/rpmdb" --initdb
-echo "STEP=rpmdb_import"
-timeout 60 rpm --dbpath "$WORK/rpmdb" --import "$WORK/fedora-44-primary.gpg"
+echo "STEP=rpm_import_system_db"
+# Use the guest's standard rpmdb. A temporary rpmdb under /var/tmp is not
+# accessible under Fedora SELinux rpmdb_t policy while Enforcing (AVC observed).
+timeout 60 rpm --import "$WORK/fedora-44-primary.gpg"
 echo "STEP=rpmchecksig"
 set +e
-timeout 180 rpmkeys --dbpath "$WORK/rpmdb" --checksig "$WORK/rpms"/*.rpm \
+timeout 180 rpmkeys --checksig "$WORK/rpms"/*.rpm \
     > "$WORK/rpm-checksig.txt" 2>&1
 checksig_rc=$?
 set -e

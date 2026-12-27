@@ -78,7 +78,7 @@ def parse_pid_outputs(pass_dir):
         re.compile(r"^SPOOF_CONNECT_DONE case=(\S+) pid=([0-9]+) exe=(\S+)$"),
     ]
     paths = []
-    for sub in ("cases", "lifecycle", "security"):
+    for sub in ("cases", "lifecycle", "security", "spoof"):
         d = os.path.join(pass_dir, sub)
         if os.path.isdir(d):
             for name in sorted(os.listdir(d)):
@@ -432,10 +432,86 @@ def main():
             "pass": changed,
         })
 
+    spoof_userns = find_row("spoof_userns_unmap")
+    if spoof_userns and spoof_userns["connect_mm"] and spoof_userns["connect_stored"]:
+        mm_vs_stored = ident_key(spoof_userns["connect_mm"]) != ident_key(spoof_userns["connect_stored"])
+        stored_vs_exec = (ident_key(spoof_userns["connect_stored"]) ==
+                          ident_key(spoof_userns["exec_mm"]))
+        checks.append({
+            "check": "stored-at-exec identity detects userns PR_SET_MM_MAP mm spoof",
+            "expected": "mm differs from stored exec identity and stored matches original exec",
+            "observed": (f"mm_matches_stored={not mm_vs_stored} "
+                         f"stored_matches_exec={stored_vs_exec} "
+                         f"mm_ino={spoof_userns['connect_mm'].get('ino')} "
+                         f"stored_ino={spoof_userns['connect_stored'].get('ino')}"),
+            "pass": mm_vs_stored and stored_vs_exec,
+            "mm_spoof_changed_exe": mm_vs_stored,
+            "stored_ident_preserved": stored_vs_exec,
+        })
+    else:
+        checks.append({"check": "stored-at-exec identity detects userns PR_SET_MM_MAP mm spoof",
+                       "pass": False, "observed": "missing spoof connect event evidence"})
+
+    # PID reuse: old X and new pid_reuse share the same PID. Select each connect
+    # by comm because both processes have the same pid.
+    pidreuse_text = artifact_text(d, "lifecycle/pid_reuse.out")
+    pidreuse_evidence = {}
+    pr_match = re.search(r"PID_REUSE_CONFIRMED pid=([0-9]+)", pidreuse_text)
+    if pr_match:
+        pr_pid = int(pr_match.group(1))
+        pr_conns = [e for e in events
+                    if e.get("pid") == pr_pid and e.get("type") == "connect"
+                    and e.get("dst_port") == 18080]
+        old_conn = next((e for e in pr_conns if e.get("comm") == "X"), None)
+        new_conn = next((e for e in pr_conns if e.get("comm") == "pid_reuse"), None)
+        if old_conn and new_conn:
+            old_mm = old_conn.get("mm")
+            new_mm = new_conn.get("mm")
+            new_stored = new_conn.get("stored")
+            new_pid_only = new_conn.get("pid_only")
+            pid_only_stale = (
+                new_pid_only is not None and ident_key(new_pid_only) == ident_key(old_mm)
+                and ident_key(new_pid_only) != ident_key(new_mm)
+            )
+            stored_new = (ident_key(new_stored) == ident_key(new_mm))
+            different_exe = ident_key(old_mm) != ident_key(new_mm)
+            pidreuse_evidence = {
+                "pid": pr_pid,
+                "old_comm": old_conn.get("comm"),
+                "new_comm": new_conn.get("comm"),
+                "old_mm": old_mm,
+                "new_mm": new_mm,
+                "new_stored": new_stored,
+                "new_pid_only": new_pid_only,
+                "old_connect_mm_inode": old_mm.get("ino") if old_mm else None,
+                "new_connect_mm_inode": new_mm.get("ino") if new_mm else None,
+                "new_stored_inode": new_stored.get("ino") if new_stored else None,
+                "new_pid_only_inode": new_pid_only.get("ino") if new_pid_only else None,
+                "pid_only_stale": pid_only_stale,
+                "stored_matches_new_mm": stored_new,
+                "stored_match_mm_flag": new_conn.get("stored_match_mm"),
+                "pid_only_match_mm_flag": new_conn.get("pid_only_match_mm"),
+            }
+            checks.append({
+                "check": "PID reuse: PID-only map is stale, composite/storage identity tracks new process",
+                "expected": "new pid_only points to old X, new stored identity matches new mm",
+                "observed": (f"old_ino={pidreuse_evidence['old_connect_mm_inode']} "
+                             f"new_ino={pidreuse_evidence['new_connect_mm_inode']} "
+                             f"new_stored={pidreuse_evidence['new_stored_inode']} "
+                             f"new_pid_only={pidreuse_evidence['new_pid_only_inode']} "
+                             f"pid_only_stale={pid_only_stale} stored_matches_new={stored_new}"),
+                "pass": different_exe and stored_new and pid_only_stale,
+                "details": pidreuse_evidence,
+            })
+        else:
+            checks.append({"check": "PID reuse identification", "pass": False,
+                           "observed": "missing old/new connect events"})
+    summary_pidreuse = pidreuse_evidence
+
     spoof_text = artifact_text(d, "spoof/prctl-as-user.out")
     spoof_attempts = re.findall(r"^TEST=(\S+).*?(?:rc=(-?\d+).*?errno=(\d+) \(([^)]*)\))?", spoof_text, re.M)
     spoof_summary = {
-        "raw_lines": [l for l in spoof_text.splitlines() if l.startswith(("TEST=", "PR_SET_MM_MAP_SIZE", "INITIAL", "USERNS_ROOT", "unshare", "userns_"))],
+        "raw_lines": [l for l in spoof_text.splitlines() if l.startswith(("TEST=", "PR_SET_MM_MAP_SIZE", "INITIAL", "USERNS_ROOT", "unshare", "userns_", "SPOOF_UNMAP", "AFTER_UNMAP", "SPOOF_CONNECT"))],
         "attempt_count": len([l for l in spoof_text.splitlines() if l.startswith("TEST=")]),
     }
 
@@ -462,6 +538,7 @@ def main():
         "fsverity_measure": artifact_text(d, "fsverity/measure.txt"),
         "lsm_file": artifact_text(d, "env/environment.txt"),
         "lifecycle_pid_reuse": artifact_text(d, "lifecycle/pid_reuse.out"),
+        "pid_reuse_evidence": summary_pidreuse,
         "security_ptrace": artifact_text(d, "security/ptrace.out"),
         "security_sockpass": (
             artifact_text(d, "security/sock_sender.out") +
