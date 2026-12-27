@@ -543,15 +543,20 @@ guest_ssh 'sudo cat /var/tmp/obs-identity/update-kernel/rpm-signatures.txt' \
 CURRENT_PHASE="updated-kernel-reboot"
 echo "--- Rebooting guest into pinned updated kernel $EXPECTED_UPDATED_KREL ---"
 set +e
-guest_ssh 'sudo systemctl reboot' >/dev/null 2>&1
+timeout 30 guest_ssh 'sudo systemctl reboot' >/dev/null 2>&1
 set -e
 sleep 5
 rebooted=0
-for i in $(seq 1 180); do
+for i in $(seq 1 90); do
     if [ -f "$QEMU_PIDFILE" ] && ! kill -0 "$(cat "$QEMU_PIDFILE")" 2>/dev/null; then
         echo "QEMU FAILURE: QEMU exited during guest reboot"
         cat "$ART/env/qemu-stderr.log" || true
         exit 94
+    fi
+    if grep -q 'Failed to boot both default and fallback entries' "$ART/env/qemu-console.log" 2>/dev/null; then
+        echo "FATAL: GRUB failed to boot updated kernel"
+        tail -80 "$ART/env/qemu-console.log" 2>/dev/null || true
+        exit 95
     fi
     got_kernel="$(guest_ssh 'uname -r' 2>/dev/null | tr -d '\r\n ' || true)"
     if [ "$got_kernel" = "$EXPECTED_UPDATED_KREL" ]; then
@@ -559,7 +564,7 @@ for i in $(seq 1 180); do
         break
     fi
     if [ $((i % 10)) -eq 0 ]; then
-        echo "waiting for updated kernel $EXPECTED_UPDATED_KREL (seen='$got_kernel')... ${i}/180"
+        echo "waiting for updated kernel $EXPECTED_UPDATED_KREL (seen='$got_kernel')... ${i}/90"
     fi
     sleep 2
 done
@@ -575,7 +580,7 @@ if [ "$(guest_ssh 'cat /sys/fs/selinux/enforce' | tr -d '[:space:]')" != "1" ]; 
     echo "FATAL: SELinux is not Enforcing after updated kernel reboot"
     exit 1
 fi
-guest_ssh 'cloud-init status --wait' > "$ART/updated-kernel/cloud-init-after-reboot.txt" 2>&1 || true
+timeout 120 guest_ssh 'cloud-init status --wait' > "$ART/updated-kernel/cloud-init-after-reboot.txt" 2>&1 || true
 guest_ssh 'ip -4 -o addr show; ip route get 192.0.2.1' \
     > "$ART/updated-kernel/network-after-reboot.txt" 2>&1 || true
 if ! guest_ssh "ip -4 -o addr show | grep -q '${GUEST_IP}/24'"; then

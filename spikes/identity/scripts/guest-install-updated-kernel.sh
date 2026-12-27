@@ -76,7 +76,7 @@ if [ "$checksig_rc" -ne 0 ] ||
 fi
 echo "--- RPM signature details ---"
 for rpmfile in "$WORK/rpms"/*.rpm; do
-    rpm -qp --qf '%{NAME}|%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}|%{SIGPGP:pgpsig}\n' \
+    rpm -qp --qf '%{NAME}|%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}|SIGPGP=%{SIGPGP:pgpsig}|RSAHEADER=%{RSAHEADER:pgpsig}|DSAHEADER=%{DSAHEADER:pgpsig}\n' \
         "$rpmfile"
 done | tee "$WORK/rpm-signatures.txt"
 
@@ -104,6 +104,20 @@ dnf install -y --setopt=install_weak_deps=False "$WORK/rpms"/*.rpm \
 tail -30 "$WORK/dnf-install.log"
 test -f "/boot/vmlinuz-$KREL" || {
     echo "FATAL: /boot/vmlinuz-$KREL was not created" >&2
+    exit 1
+}
+if [ ! -s "/boot/initramfs-$KREL.img" ]; then
+    echo "Initramfs missing after RPM post-install; building uncompressed initramfs with dracut"
+    dracut --force --no-compress --kver "$KREL" "/boot/initramfs-$KREL.img" \
+        > "$WORK/dracut.log" 2>&1 || {
+        echo "FATAL: dracut fallback failed" >&2
+        tail -100 "$WORK/dracut.log" >&2
+        exit 1
+    }
+    tail -20 "$WORK/dracut.log"
+fi
+test -s "/boot/initramfs-$KREL.img" || {
+    echo "FATAL: /boot/initramfs-$KREL.img was not created" >&2
     exit 1
 }
 echo "--- Setting default boot entry ---"
