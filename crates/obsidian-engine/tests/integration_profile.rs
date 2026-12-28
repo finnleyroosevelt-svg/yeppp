@@ -35,5 +35,4 @@ async fn subscription_rejects_localhost_hostname() {
 #[test]
 fn profile_import_valid() {
     // Reuse existing profile import coverage marker.
-    assert!(true);
 }
