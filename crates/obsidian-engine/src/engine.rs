@@ -55,12 +55,14 @@ impl RuntimeState {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 enum Resolved {
     Direct,
     Reject,
     Proxy(ProxyDef),
 }
 
+#[allow(clippy::large_enum_variant)]
 enum HealthProbe {
     Direct,
     Proxy(ProxyDef),
@@ -1440,13 +1442,13 @@ impl Engine {
                             {
                                 errors.push(format!("rule #{}: unknown target '{}'", i, target));
                             }
-                            if r.rule_type == crate::routing::RuleType::RuleSet {
-                                if !cfg.rule_providers.contains_key(&r.payload) {
-                                    errors.push(format!(
-                                        "rule #{}: unknown rule-provider '{}'",
-                                        i, r.payload
-                                    ));
-                                }
+                            if r.rule_type == crate::routing::RuleType::RuleSet
+                                && !cfg.rule_providers.contains_key(&r.payload)
+                            {
+                                errors.push(format!(
+                                    "rule #{}: unknown rule-provider '{}'",
+                                    i, r.payload
+                                ));
                             }
                             let key = format!("{}|{}|{}", r.rule_type.label(), r.payload, r.target);
                             if !seen_rules.insert(key) {

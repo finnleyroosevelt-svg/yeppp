@@ -359,6 +359,7 @@ fn parse_mss_option(options: &[u8]) -> Option<u16> {
     None
 }
 
+#[allow(clippy::collapsible_if, clippy::while_let_loop)]
 async fn handle_tcp_packet(
     dev: TunDevice,
     engine: Arc<Engine>,
@@ -1138,6 +1139,7 @@ async fn handle_udp_packet(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn udp_pump(
     dev: TunDevice,
     engine: Arc<Engine>,

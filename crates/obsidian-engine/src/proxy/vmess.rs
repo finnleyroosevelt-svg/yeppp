@@ -375,10 +375,10 @@ async fn open_session(
     stream.flush().await.map_err(|e| e.to_string())?;
 
     // Derive response header/body keys.
-    let resp_key_full = Sha256::digest(&body_key);
+    let resp_key_full = Sha256::digest(body_key);
     let mut resp_key = [0u8; 16];
     resp_key.copy_from_slice(&resp_key_full[..16]);
-    let resp_iv_full = Sha256::digest(&body_iv);
+    let resp_iv_full = Sha256::digest(body_iv);
     let mut resp_iv = [0u8; 16];
     resp_iv.copy_from_slice(&resp_iv_full[..16]);
 
@@ -574,7 +574,7 @@ impl VmessStream {
                 self.done = true;
                 return Ok(());
             }
-            if frame_len < VMESS_EMPTY_FRAME || frame_len > VMESS_MAX_FRAME {
+            if !(VMESS_EMPTY_FRAME..=VMESS_MAX_FRAME).contains(&frame_len) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "invalid vmess chunk size",
@@ -624,7 +624,7 @@ impl AsyncRead for VmessStream {
                 let fl = u16::from_be_bytes([me.raw[0], me.raw[1]]) as usize;
                 if fl == VMESS_EMPTY_FRAME {
                     2
-                } else if fl < VMESS_EMPTY_FRAME || fl > VMESS_MAX_FRAME {
+                } else if !(VMESS_EMPTY_FRAME..=VMESS_MAX_FRAME).contains(&fl) {
                     return Poll::Ready(Err(io::Error::new(
                         io::ErrorKind::InvalidData,
                         "invalid vmess chunk size",
@@ -675,7 +675,7 @@ impl AsyncWrite for VmessStream {
         let take = buf.len().min(VMESS_MAX_PAYLOAD);
         let frame = me
             .encrypt_frame(&buf[..take])
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+            .map_err(|e| io::Error::other(e))?;
         me.out = frame;
         me.out_pos = 0;
         match me.poll_drain_out(cx) {
@@ -769,7 +769,7 @@ impl UdpTunnel for VmessUdp {
         if frame_len == VMESS_EMPTY_FRAME {
             return Err("vmess udp stream closed".into());
         }
-        if frame_len < VMESS_EMPTY_FRAME || frame_len > VMESS_MAX_FRAME {
+        if !(VMESS_EMPTY_FRAME..=VMESS_MAX_FRAME).contains(&frame_len) {
             return Err("invalid vmess udp frame length".into());
         }
         let mut ct = vec![0u8; frame_len];

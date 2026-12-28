@@ -51,7 +51,7 @@ struct FakeIpPool {
 impl FakeIpPool {
     fn new(range: &str) -> Result<Self, String> {
         let (base_ip, prefix) = parse_ipv4_cidr(range)?;
-        if prefix > 30 || prefix < 8 {
+        if !(8..=30).contains(&prefix) {
             return Err(format!(
                 "fake-ip-range prefix /{} is not supported (use /8../30)",
                 prefix
@@ -345,10 +345,7 @@ impl DnsResolver {
     /// Handle a raw DNS request (UDP or TCP payload without length prefix).
     /// Returns `None` for malformed or non-query packets.
     pub fn handle_raw_query(&mut self, req: &[u8]) -> Option<Vec<u8>> {
-        let parsed = match ParsedQuery::parse(req) {
-            Some(q) => q,
-            None => return None,
-        };
+        let parsed = ParsedQuery::parse(req)?;
         if parsed.is_response || parsed.opcode != 0 || parsed.qclass != 1 {
             return Some(build_error_response(&parsed, 4)); // NOTIMP
         }
@@ -716,7 +713,7 @@ fn send_raw_query(ns: &NameServer, query: &[u8]) -> Result<Vec<u8>, String> {
             let mut lenbuf = [0u8; 2];
             stream.read_exact(&mut lenbuf).map_err(|e| e.to_string())?;
             let len = u16::from_be_bytes(lenbuf) as usize;
-            if len < 12 || len > 4096 {
+            if !(12..=4096).contains(&len) {
                 return Err("dns tcp response size out of range".into());
             }
             let mut buf = vec![0u8; len];
@@ -877,7 +874,7 @@ impl DnsServer {
                         Ok(v) => v,
                         Err(_) => continue,
                     };
-                    if n < 12 || n > 4096 {
+                    if !(12..=4096).contains(&n) {
                         continue;
                     }
                     let req = buf[..n].to_vec();
@@ -906,10 +903,7 @@ impl DnsServer {
             })
         };
         let tcp_task = {
-            let resolver = resolver;
-            let queries = queries;
             let tcp = self.tcp;
-            let sem = sem;
             tokio::spawn(async move {
                 loop {
                     let (mut stream, _) = match tcp.accept().await {
@@ -929,7 +923,7 @@ impl DnsServer {
                             return;
                         }
                         let len = u16::from_be_bytes(lenbuf) as usize;
-                        if len < 12 || len > 4096 {
+                        if !(12..=4096).contains(&len) {
                             return;
                         }
                         let mut req = vec![0u8; len];

@@ -383,6 +383,7 @@ pub struct RuleSetData {
 }
 
 impl RuleSetData {
+    #[allow(clippy::needless_borrow)]
     pub fn parse(behavior: &str, content: &str) -> Result<Self, String> {
         let mut lines = Vec::new();
         let mut rules = Vec::new();
@@ -552,6 +553,7 @@ pub struct RoutingEngine {
 }
 
 impl RoutingEngine {
+    #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         Self {
             rules: Vec::new(),
@@ -655,10 +657,8 @@ impl RoutingEngine {
                 let Some(set) = self.providers.get(&r.payload) else {
                     continue;
                 };
-                if qq.domain.is_some() {
-                    if set.matches(&qq) {
-                        return r.target.clone();
-                    }
+                if qq.domain.is_some() && set.matches(&qq) {
+                    return r.target.clone();
                 }
                 if let Some(ips) = &resolved {
                     for ip in ips {

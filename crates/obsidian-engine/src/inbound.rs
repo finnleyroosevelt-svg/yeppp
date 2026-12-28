@@ -353,9 +353,11 @@ async fn handle_mixed(
 }
 
 fn map_socks_error(msg: &str) -> u8 {
-    if msg.contains("denied") || msg.contains("rejected") || msg.contains("blocked") {
-        0x02
-    } else if msg.contains("authorization unavailable") {
+    if msg.contains("denied")
+        || msg.contains("rejected")
+        || msg.contains("blocked")
+        || msg.contains("authorization unavailable")
+    {
         0x02
     } else {
         0x01

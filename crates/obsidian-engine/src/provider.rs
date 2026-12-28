@@ -48,6 +48,7 @@ pub struct ProviderManager {
     cache_dir: PathBuf,
 }
 
+#[allow(clippy::needless_borrow)]
 fn parse_provider_yaml(content: &str, filter: Option<&str>) -> Result<Vec<ProxyDef>, String> {
     let value: serde_yaml::Value =
         serde_yaml::from_str(content).map_err(|e| format!("invalid provider yaml: {}", e))?;
@@ -70,8 +71,10 @@ fn parse_provider_yaml(content: &str, filter: Option<&str>) -> Result<Vec<ProxyD
     };
     let proxies: Vec<ProxyDef> = serde_yaml::from_value(proxies_val)
         .map_err(|e| format!("invalid provider proxies: {}", e))?;
-    let mut cfg = ProfileConfig::default();
-    cfg.proxies = proxies;
+    let mut cfg = ProfileConfig {
+        proxies,
+        ..ProfileConfig::default()
+    };
     normalize(&mut cfg)?;
     // normalize appends MATCH,DIRECT to cfg.rules only; proxies are validated.
     let mut list = cfg.proxies;
