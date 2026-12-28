@@ -1,0 +1,8 @@
+target/
+.worktrees/
+*.bundle
+*.patch
+spike-enforcement-source.tar.gz
+packaging/selinux/obsidian.pp
+packaging/selinux/obsidian.if
+packaging/selinux/tmp/

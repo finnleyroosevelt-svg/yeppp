@@ -1,7 +1,8 @@
+use anyhow::{anyhow, bail};
 use clap::Parser;
-use obsidian_common::ObsidianError;
-use obsidian_core::{DaemonCore, MihomoSupervisor, Storage};
-use std::path::PathBuf;
+use obsidian_core::config::{self, validate_log_level, FileConfig};
+use obsidian_core::{DaemonCore, EngineSupervisor, Storage};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::signal::unix::{signal, SignalKind};
 use tracing::{error, info, warn};
@@ -11,88 +12,235 @@ use tracing::{error, info, warn};
 struct Args {
     #[arg(long, default_value = "/etc/obsidian/obsidian.toml")]
     config: PathBuf,
-    #[arg(long, default_value = "/run/obsidian/obsidian.sock")]
-    socket: String,
-    #[arg(long, default_value = "/var/lib/obsidian/obsidian.db")]
-    data: PathBuf,
-    #[arg(long, default_value = "/usr/bin/mihomo")]
-    mihomo_bin: String,
-    #[arg(long, default_value = "/etc/obsidian/mihomo.yaml")]
-    mihomo_config: String,
+    #[arg(long)]
+    socket: Option<String>,
+    #[arg(long)]
+    data: Option<PathBuf>,
+    #[arg(long)]
+    engine_bin: Option<String>,
+    #[arg(long)]
+    engine_socket: Option<String>,
+    #[arg(long)]
+    engine_data: Option<PathBuf>,
+    #[arg(long)]
+    bpf_object: Option<String>,
+    #[arg(long)]
+    enforcement_mode: Option<String>,
+    #[arg(long)]
+    log_level: Option<String>,
+}
+
+fn load_config(path: &Path) -> anyhow::Result<FileConfig> {
+    config::load_config(path)
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let args = Args::parse();
+    let file_cfg = load_config(&args.config)?;
+
+    let log_level = validate_log_level(
+        &args
+            .log_level
+            .or(file_cfg.log_level.clone())
+            .unwrap_or_else(|| "info".to_string()),
+    )?;
+    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| log_level.clone());
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_new(&filter)
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
         .json()
         .init();
 
-    let args = Args::parse();
+    // Fail-closed configuration validation. These settings are not supported
+    // when disabled, so reject them instead of silently ignoring them.
+    let default_deny = file_cfg.firewall.default_deny.unwrap_or(true);
+    if !default_deny {
+        bail!("firewall.default_deny=false is unsupported: Obsidian is fail-closed only");
+    }
+    let ipv6_enabled = file_cfg.firewall.ipv6.unwrap_or(true);
+    if !ipv6_enabled {
+        bail!("firewall.ipv6=false is unsupported: IPv4 and IPv6 are enforced together");
+    }
+    let resolve_sha256 = file_cfg.identity.resolve_sha256.unwrap_or(false);
+
+    let enforcement_mode = args
+        .enforcement_mode
+        .or(file_cfg.enforcement_mode.clone())
+        .unwrap_or_else(|| "per-app".to_string());
+    match enforcement_mode.as_str() {
+        "per-app" | "uid-only" => {}
+        _ => bail!(
+            "unsupported enforcement_mode '{}' (use per-app or uid-only)",
+            enforcement_mode
+        ),
+    }
+    let uid_only_mode = enforcement_mode == "uid-only";
+
+    let socket_path = args
+        .socket
+        .or(file_cfg.socket)
+        .unwrap_or_else(|| "/run/obsidian/obsidian.sock".to_string());
+    let data_path = args
+        .data
+        .or(file_cfg.data)
+        .unwrap_or_else(|| PathBuf::from("/var/lib/obsidian/obsidian.db"));
+    let engine_bin = args
+        .engine_bin
+        .or(file_cfg.engine_bin)
+        .unwrap_or_else(|| "/usr/bin/obsidian-engine".to_string());
+    let engine_socket = args
+        .engine_socket
+        .or(file_cfg.engine_socket)
+        .unwrap_or_else(|| "/run/obsidian/engine.sock".to_string());
+    let engine_data = args
+        .engine_data
+        .or(file_cfg.engine_data)
+        .unwrap_or_else(|| PathBuf::from("/var/lib/obsidian/engine"));
+    let bpf_object = args
+        .bpf_object
+        .or(file_cfg.bpf_object)
+        .unwrap_or_else(|| "/usr/lib/obsidian/bpf_lsm_tracker.bpf.o".to_string());
+
+    // Protect files created by the daemon (database, runtime files).
+    unsafe {
+        libc::umask(0o077);
+        // Best-effort: raise the locked-memory limit so libbpf can load the
+        // BPF object. Failure is non-fatal; systemd LimitMEMLOCK is the
+        // authoritative setting.
+        let rlim = libc::rlimit {
+            rlim_cur: libc::RLIM_INFINITY,
+            rlim_max: libc::RLIM_INFINITY,
+        };
+        let _ = libc::setrlimit(libc::RLIMIT_MEMLOCK, &rlim);
+    }
+    obsidian_core::identity_resolver::set_hash_executables(resolve_sha256);
+
     info!("starting obsidiand");
-
-    let storage = Storage::open(&args.data).map_err(|e| anyhow::anyhow!(e))?;
-    let mihomo = MihomoSupervisor::new(args.mihomo_bin.clone(), args.mihomo_config.clone());
-    let core = Arc::new(DaemonCore::new(storage, args.socket.clone(), mihomo));
-
-    // Ensure firewall base
-    if let Err(e) = core.nft.ensure_base() {
-        error!("nft base failed: {}", e);
+    let storage = Storage::open(&data_path).map_err(|e| anyhow!("storage open failed: {}", e))?;
+    let engine = EngineSupervisor::new(
+        engine_bin.clone(),
+        engine_socket.clone(),
+        engine_data.display().to_string(),
+    );
+    let core = Arc::new(
+        DaemonCore::new(storage, socket_path.clone(), engine)
+            .map_err(|e| anyhow!("failed to initialize daemon state: {}", e))?,
+    );
+    core.set_config_path(args.config.display().to_string());
+    // Register Obsidian's own infrastructure executables by their installed
+    // identity so BPF can authorize their outbound traffic without trusting a
+    // process name.
+    if let Ok(self_exe) = std::env::current_exe() {
+        core.register_trusted_executable(&self_exe.display().to_string());
     }
-    if let Err(e) = core.reconcile_firewall() {
-        error!("reconcile failed: {}", e);
-    }
-    if let Err(e) = core.attach_bpf("/usr/lib/obsidian/bpf_lsm_tracker.bpf.o") {
-        error!("bpf attach failed: {}", e);
-        // Fail closed: if BPF enforcement cannot be established, block all outbound
-        // traffic by applying a deny-all nftables rule as fallback.
-        if let Err(e2) = core.nft.remove_all_obsidian_rules() {
-            error!("failed to apply deny-all fallback: {}", e2);
+    core.register_trusted_executable(&engine_bin);
+    core.set_config_summary(format!(
+        "config_file={}\nsocket={}\ndata={}\nlog_level={}\nfirewall.default_deny={}\nfirewall.ipv6={}\nidentity.resolve_sha256={}\nengine_socket={}\nengine_binary={}\nbpf_object={}",
+        args.config.display(),
+        socket_path,
+        data_path.display(),
+        log_level,
+        default_deny,
+        ipv6_enabled,
+        resolve_sha256,
+        engine_socket,
+        engine_bin,
+        bpf_object,
+    ));
+
+    // 1. Firewall base first: table/chain/final default drop. Failure is fatal
+    // so the daemon never serves with a partially installed policy.
+    core.nft
+        .ensure_base()
+        .map_err(|e| anyhow!("nftables base setup failed (fail closed): {}", e))?;
+    core.reconcile_firewall()
+        .map_err(|e| anyhow!("nftables rule reconciliation failed (fail closed): {}", e))?;
+
+    core.set_uid_only_mode(uid_only_mode);
+    if uid_only_mode {
+        info!("running in explicit UID-only enforcement mode (per-application rules disabled)");
+    } else {
+        // 2. BPF identity enforcement is defense in depth. If it cannot be
+        // attached, the nftables default-drop policy remains active and enforces
+        // fail-closed behavior; log the failure and keep running.
+        match core.attach_bpf(&bpf_object) {
+            Ok(()) => info!("BPF LSM tracker attached"),
+            Err(e) => {
+                error!("BPF attach failed: {}", e);
+                warn!(
+                    "running in nftables-only fail-closed mode (identity refinement unavailable)"
+                );
+            }
         }
-        // Re-add only loopback allow and default drop (no allow rules)
-        warn!("BPF unavailable; running in nftables-only enforcement mode");
     }
 
-    // Write mihomo config if missing
-    if !std::path::Path::new(&args.mihomo_config).exists() {
-        if let Some(parent) = std::path::Path::new(&args.mihomo_config).parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let cfg = core.mihomo.generate_config(7890).unwrap_or_default();
-        let _ = std::fs::write(&args.mihomo_config, cfg);
+    // 3. The narrow privileged helper MUST start before the engine so engine
+    // startup profile apply can create a TUN and authorize traffic. Failure is
+    // fatal: without it the engine cannot authenticate inbound/TUN traffic.
+    let helper_path = obsidian_core::helper::HELPER_SOCKET_PATH.to_string();
+    obsidian_core::helper::spawn_helper(core.clone(), &helper_path, &engine_bin)
+        .map_err(|e| anyhow!("privileged helper failed to start (fail closed): {}", e))?;
+
+    // 4. Start the unprivileged native engine only after enforcement and
+    // helper authentication are ready. Failure to start does not grant
+    // traffic; the admin can retry with `obsidianctl network start`.
+    if let Err(e) = core.engine.start() {
+        error!("failed to start native engine: {}", e);
     }
 
-    // Periodic expiry task
+    // Periodic maintenance: pending/rule expiry and engine crash recovery.
     let core_exp = core.clone();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
         loop {
             interval.tick().await;
-            core_exp.expire_pending();
+            if let Err(e) = core_exp.expire_pending() {
+                warn!("pending expiry error: {}", e);
+            }
+            if let Err(e) = core_exp.expire_rules() {
+                error!("rule expiry error: {}", e);
+            }
+        }
+    });
+    let core_mon = core.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
+        loop {
+            interval.tick().await;
+            match core_mon.engine.check_and_recover() {
+                Ok(true) => warn!("native engine was restarted after an unexpected exit"),
+                Ok(false) => {}
+                Err(e) => error!("native engine recovery failed: {}", e),
+            }
         }
     });
 
-    // Server
+    // IPC server.
     let server_core = core.clone();
-    let socket = args.socket.clone();
+    let socket = socket_path.clone();
     let server_handle = tokio::spawn(async move {
         if let Err(e) = obsidian_core::run_server(&socket, server_core).await {
             error!("server error: {}", e);
         }
     });
 
-    // Signal handling
     let mut sigterm = signal(SignalKind::terminate())?;
     let mut sigint = signal(SignalKind::interrupt())?;
     tokio::select! {
         _ = sigterm.recv() => { info!("SIGTERM received"); }
         _ = sigint.recv() => { info!("SIGINT received"); }
+        _ = core.wait_shutdown() => { info!("shutdown requested through IPC"); }
     }
 
-    // Shutdown
     info!("shutting down");
-    let _ = core.mihomo.stop();
-    // leave firewall in place (fail-closed: keep deny). Do not teardown on crash? On clean shutdown keep rules.
+    let _ = core.engine.stop();
     server_handle.abort();
+    let _ = std::fs::remove_file(&socket_path);
+    let _ = std::fs::remove_file(&helper_path);
+    // Leave the firewall in place (base chain with final drop) so the system
+    // stays fail-closed while Obsidian is stopped.
     Ok(())
 }

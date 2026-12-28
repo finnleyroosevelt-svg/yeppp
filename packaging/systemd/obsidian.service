@@ -15,13 +15,29 @@ RuntimeDirectoryMode=0750
 StateDirectory=obsidian
 StateDirectoryMode=0750
 ConfigurationDirectory=obsidian
-AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_DAC_OVERRIDE
+ConfigurationDirectoryMode=0750
+UMask=0077
+# Allow libbpf to lock the BPF object and maps in memory.
+LimitMEMLOCK=infinity
+LimitNOFILE=65536
+# The daemon keeps only the capabilities needed for nftables, TUN setup and
+# optional BPF loading. It spawns obsidian-engine as the same uid; the engine
+# clears all capabilities, ambient capabilities, no_new_privs and non-dumpable
+# state before doing any work (and the supervisor also clears them pre-exec).
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_BPF CAP_PERFMON
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_BPF CAP_PERFMON
 NoNewPrivileges=false
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/var/lib/obsidian /run/obsidian /etc/obsidian
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectClock=true
+ProtectHostname=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ReadWritePaths=/var/lib/obsidian /run/obsidian
 SELinuxContext=system_u:system_r:obsidian_t:s0
 
 [Install]

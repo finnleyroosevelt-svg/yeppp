@@ -1,4 +1,5 @@
 pub mod error;
+pub mod helper_io;
 pub mod identity;
 pub mod ipc;
 pub mod policy;

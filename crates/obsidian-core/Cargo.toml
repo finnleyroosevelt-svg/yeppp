@@ -8,7 +8,6 @@ license.workspace = true
 [dependencies]
 obsidian-common = { path = "../obsidian-common" }
 obsidian-bpf = { path = "../obsidian-bpf" }
-obsidian-ebpf-common = { path = "../obsidian-ebpf-common" }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -18,17 +17,9 @@ uuid = { workspace = true }
 chrono = { workspace = true }
 tracing = { workspace = true }
 rusqlite = { workspace = true }
-nix = { workspace = true }
 libc = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 toml = { workspace = true }
-async-trait = { workspace = true }
 bytes = { workspace = true }
 sysinfo = { workspace = true }
-which = { workspace = true }
-procfs = { workspace = true }
-tempfile = { workspace = true }
-rand = { workspace = true }
-futures = { workspace = true }
-tokio-util = { workspace = true }

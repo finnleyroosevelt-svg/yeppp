@@ -95,6 +95,10 @@ pub struct ConnectionEvent {
     pub timestamp: chrono::DateTime<chrono::Utc>,
     pub pid: u32,
     pub tgid: u32,
+    #[serde(default)]
+    pub start_time_ticks: u64,
+    #[serde(default)]
+    pub start_boottime_ns: u64,
     pub uid: u32,
     pub gid: u32,
     pub cgroup_id: u64,

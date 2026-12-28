@@ -29,6 +29,7 @@ pub trait BpfEventHandler: Send + Sync {
         ev_type: u32,
         pid: u32,
         tgid: u32,
+        start_boottime: u64,
         comm: String,
         ident: Option<EnfIdent>,
         dst_addr: u32,
@@ -44,6 +45,7 @@ type BpfEventCallback = extern "C" fn(
     u32,
     u32,
     u32,
+    u64,
     *const c_char,
     *const EnfIdent,
     u32,
@@ -87,7 +89,8 @@ impl<T: BpfEventHandler + Send + Sync + 'static> BpfManager<T> {
         };
 
         let ctx = Box::into_raw(Box::new(core)) as *mut c_void;
-        let c_obj = CString::new(obj_path).map_err(|_| ObsidianError::InvalidArgument("bpf object path".into()))?;
+        let c_obj = CString::new(obj_path)
+            .map_err(|_| ObsidianError::InvalidArgument("bpf object path".into()))?;
         let c_pin = CString::new("/sys/fs/bpf/obsidian/v1").unwrap();
         let c_cg = CString::new("/sys/fs/cgroup/obsidian").unwrap();
 
@@ -151,6 +154,7 @@ extern "C" fn event_callback<T: BpfEventHandler + Send + Sync + 'static>(
     ev_type: u32,
     pid: u32,
     tgid: u32,
+    start_boottime: u64,
     comm: *const c_char,
     ident: *const EnfIdent,
     dst_addr: u32,
@@ -162,7 +166,8 @@ extern "C" fn event_callback<T: BpfEventHandler + Send + Sync + 'static>(
     if ctx.is_null() {
         return;
     }
-    let core = unsafe { &*(ctx as *const T) };
+    let arc = unsafe { &*(ctx as *const Arc<T>) };
+    let core: &T = arc.as_ref();
     let comm_str = if comm.is_null() {
         String::new()
     } else {
@@ -177,5 +182,17 @@ extern "C" fn event_callback<T: BpfEventHandler + Send + Sync + 'static>(
     if !dst_addr6.is_null() {
         unsafe { std::ptr::copy_nonoverlapping(dst_addr6, addr6.as_mut_ptr(), 16) };
     }
-    core.on_bpf_event(ev_type, pid, tgid, comm_str, ident, dst_addr, addr6, dst_port, family, protocol);
+    core.on_bpf_event(
+        ev_type,
+        pid,
+        tgid,
+        start_boottime,
+        comm_str,
+        ident,
+        dst_addr,
+        addr6,
+        dst_port,
+        family,
+        protocol,
+    );
 }

@@ -1,4 +1,4 @@
-use obsidian_common::{encode_frame, decode_frame};
+use obsidian_common::{decode_frame, encode_frame};
 
 #[test]
 fn frame_roundtrip() {

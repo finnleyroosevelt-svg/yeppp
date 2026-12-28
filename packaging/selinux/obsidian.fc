@@ -1,0 +1,6 @@
+/usr/bin/obsidiand -- gen_context(system_u:object_r:obsidian_exec_t,s0)
+/usr/bin/obsidian-engine -- gen_context(system_u:object_r:obsidian_engine_exec_t,s0)
+/usr/lib/obsidian(/.*)? gen_context(system_u:object_r:obsidian_lib_t,s0)
+/etc/obsidian(/.*)? gen_context(system_u:object_r:obsidian_etc_t,s0)
+/run/obsidian(/.*)? gen_context(system_u:object_r:obsidian_run_t,s0)
+/var/lib/obsidian(/.*)? gen_context(system_u:object_r:obsidian_var_lib_t,s0)

@@ -1,4 +1,4 @@
-use obsidian_common::{FirewallRule, PendingDecision, ConnectionEvent, ObsidianError, Result};
+use obsidian_common::{ConnectionEvent, FirewallRule, ObsidianError, PendingDecision, Result};
 use rusqlite::{params, Connection};
 use std::path::Path;
 use std::sync::Mutex;
@@ -8,15 +8,15 @@ pub struct Storage {
 }
 
 impl Storage {
-    const SCHEMA_VERSION: i64 = 1;
-
     fn run_migrations(conn: &Connection) -> Result<()> {
         // Wrap all migrations in a transaction for atomicity
-        conn.execute_batch("BEGIN IMMEDIATE;").map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        conn.execute_batch("BEGIN IMMEDIATE;")
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
         let result = Self::run_migrations_inner(conn);
         match result {
             Ok(()) => {
-                conn.execute_batch("COMMIT;").map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+                conn.execute_batch("COMMIT;")
+                    .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
                 Ok(())
             }
             Err(e) => {
@@ -91,18 +91,26 @@ impl Storage {
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))
             .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
         if integrity != "ok" {
-            return Err(ObsidianError::Sqlite(format!("database integrity check failed: {}", integrity)));
+            return Err(ObsidianError::Sqlite(format!(
+                "database integrity check failed: {}",
+                integrity
+            )));
         }
 
         // Run versioned migrations (transactional)
         Self::run_migrations(&conn)?;
-        Ok(Self { conn: Mutex::new(conn) })
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
     }
 
     pub fn in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory().map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        let conn =
+            Connection::open_in_memory().map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
         Self::run_migrations(&conn)?;
-        Ok(Self { conn: Mutex::new(conn) })
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
     }
 
     pub fn save_rule(&self, rule: &FirewallRule) -> Result<()> {
@@ -125,14 +133,18 @@ impl Storage {
 
     pub fn load_rules(&self) -> Result<Vec<FirewallRule>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT json FROM rules").map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        let mut stmt = conn
+            .prepare("SELECT json FROM rules")
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
         let mut out = Vec::new();
         for r in rows {
             let s = r.map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
-            if let Ok(rule) = serde_json::from_str(&s) {
-                out.push(rule);
-            }
+            let rule: FirewallRule = serde_json::from_str(&s)
+                .map_err(|e| ObsidianError::Sqlite(format!("corrupt stored rule: {}", e)))?;
+            out.push(rule);
         }
         Ok(out)
     }
@@ -154,12 +166,20 @@ impl Storage {
         Ok(())
     }
 
-    pub fn load_events(&self, since: Option<chrono::DateTime<chrono::Utc>>, limit: usize) -> Result<Vec<ConnectionEvent>> {
+    pub fn load_events(
+        &self,
+        since: Option<chrono::DateTime<chrono::Utc>>,
+        limit: usize,
+    ) -> Result<Vec<ConnectionEvent>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT json, ts FROM events ORDER BY ts DESC LIMIT ?1").map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
-        let rows = stmt.query_map(params![limit as i64], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        }).map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        let mut stmt = conn
+            .prepare("SELECT json, ts FROM events ORDER BY ts DESC LIMIT ?1")
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![limit as i64], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
         let mut out = Vec::new();
         for r in rows {
             let (s, ts) = r.map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
@@ -170,9 +190,9 @@ impl Storage {
                     }
                 }
             }
-            if let Ok(ev) = serde_json::from_str(&s) {
-                out.push(ev);
-            }
+            let ev: ConnectionEvent = serde_json::from_str(&s)
+                .map_err(|e| ObsidianError::Sqlite(format!("corrupt stored event: {}", e)))?;
+            out.push(ev);
         }
         out.reverse();
         Ok(out)
@@ -198,14 +218,19 @@ impl Storage {
 
     pub fn load_pending(&self) -> Result<Vec<PendingDecision>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT json FROM pending").map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        let mut stmt = conn
+            .prepare("SELECT json FROM pending")
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
         let mut out = Vec::new();
         for r in rows {
             let s = r.map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
-            if let Ok(p) = serde_json::from_str(&s) {
-                out.push(p);
-            }
+            let p: PendingDecision = serde_json::from_str(&s).map_err(|e| {
+                ObsidianError::Sqlite(format!("corrupt stored pending decision: {}", e))
+            })?;
+            out.push(p);
         }
         Ok(out)
     }
@@ -222,10 +247,20 @@ impl Storage {
 
     pub fn get_meta(&self, key: &str) -> Result<Option<String>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT value FROM meta WHERE key=?1").map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
-        let mut rows = stmt.query(params![key]).map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
-        if let Some(row) = rows.next().map_err(|e| ObsidianError::Sqlite(e.to_string()))? {
-            Ok(Some(row.get(0).map_err(|e| ObsidianError::Sqlite(e.to_string()))?))
+        let mut stmt = conn
+            .prepare("SELECT value FROM meta WHERE key=?1")
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        let mut rows = stmt
+            .query(params![key])
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?;
+        if let Some(row) = rows
+            .next()
+            .map_err(|e| ObsidianError::Sqlite(e.to_string()))?
+        {
+            Ok(Some(
+                row.get(0)
+                    .map_err(|e| ObsidianError::Sqlite(e.to_string()))?,
+            ))
         } else {
             Ok(None)
         }

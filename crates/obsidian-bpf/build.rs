@@ -5,19 +5,29 @@ use std::process::Command;
 fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    let spikes = manifest_dir.join("../../spikes/bpf-lsm");
-    let bpf_src = spikes.join("bpf/bpf_lsm_tracker.bpf.c");
-    let bpf_header_dir = spikes.join("bpf");
-    let loader_src = spikes.join("src/bpf_lsm_loader.c");
+    let bpf_src = manifest_dir.join("bpf/bpf_lsm_tracker.bpf.c");
+    let bpf_header_dir = manifest_dir.join("bpf");
+    let loader_src = manifest_dir.join("c/bpf_lsm_loader.c");
     let vmlinux_h = out_dir.join("vmlinux.h");
 
     // Generate vmlinux.h when the host kernel exposes BTF.
     if std::path::Path::new("/sys/kernel/btf/vmlinux").exists() {
         let output = Command::new("bpftool")
-            .args(["btf", "dump", "file", "/sys/kernel/btf/vmlinux", "format", "c"])
+            .args([
+                "btf",
+                "dump",
+                "file",
+                "/sys/kernel/btf/vmlinux",
+                "format",
+                "c",
+            ])
             .output()
             .expect("failed to run bpftool");
-        assert!(output.status.success(), "bpftool failed: {}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "bpftool failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         std::fs::write(&vmlinux_h, output.stdout).expect("failed to write vmlinux.h");
     } else {
         // Fall back to an empty header so builds can proceed in environments
@@ -58,5 +68,8 @@ fn main() {
     println!("cargo:rustc-link-lib=z");
     println!("cargo:rerun-if-changed={}", bpf_src.display());
     println!("cargo:rerun-if-changed={}", loader_src.display());
-    println!("cargo:rerun-if-changed={}", bpf_header_dir.join("enforcement_event.h").display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        bpf_header_dir.join("enforcement_event.h").display()
+    );
 }

@@ -3,14 +3,6 @@ socket = "/run/obsidian/obsidian.sock"
 data = "/var/lib/obsidian/obsidian.db"
 log_level = "info"
 
-[mihomo]
-binary = "/usr/bin/mihomo"
-config = "/etc/obsidian/mihomo.yaml"
-listen_port = 7890
-tun_enabled = false
-auto_route = false
-auto_redirect = false
-
 [firewall]
 default_deny = true
 ipv6 = true
