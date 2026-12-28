@@ -1,4 +1,4 @@
-use obsidian_engine::proxy::{direct::DirectConnector, AsyncReadWrite, ProxyConnector};
+use obsidian_engine::proxy::{direct::DirectConnector, ProxyConnector};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
