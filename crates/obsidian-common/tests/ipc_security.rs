@@ -40,7 +40,7 @@ fn ipc_write_frame_rejects_oversized_payload() {
 fn ipc_read_frame_rejects_oversized_length() {
     use std::io::Cursor;
     let oversized = (MAX_FRAME_SIZE as u32) + 1;
-    let mut input = oversized.to_be_bytes().to_vec();
+    let input = oversized.to_be_bytes().to_vec();
     let mut cursor = Cursor::new(input);
     assert!(read_frame(&mut cursor).is_err());
 }
