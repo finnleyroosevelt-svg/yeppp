@@ -257,8 +257,7 @@ async fn write_engine_resp(
     stream: &mut tokio::net::UnixStream,
     resp: &EngineResponse,
 ) -> std::io::Result<()> {
-    let payload =
-        serde_json::to_vec(resp).map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+    let payload = serde_json::to_vec(resp).map_err(std::io::Error::other)?;
     let mut buf = Vec::with_capacity(4 + payload.len());
     buf.extend_from_slice(&(payload.len() as u32).to_be_bytes());
     buf.extend_from_slice(&payload);
