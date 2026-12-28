@@ -591,11 +591,11 @@ impl AsyncWrite for SsStream {
         let take = buf.len().min(0x3FFF);
         let payload = &buf[..take];
         let len_bytes = (payload.len() as u16).to_be_bytes();
-        let ct_len = aead_seal(me.kind, &me.enc_key, &me.enc_nonce, &len_bytes)
-            .map_err(io::Error::other)?;
+        let ct_len =
+            aead_seal(me.kind, &me.enc_key, &me.enc_nonce, &len_bytes).map_err(io::Error::other)?;
         increment_nonce_le(&mut me.enc_nonce);
-        let ct_payload = aead_seal(me.kind, &me.enc_key, &me.enc_nonce, payload)
-            .map_err(io::Error::other)?;
+        let ct_payload =
+            aead_seal(me.kind, &me.enc_key, &me.enc_nonce, payload).map_err(io::Error::other)?;
         increment_nonce_le(&mut me.enc_nonce);
         me.out.clear();
         me.out_pos = 0;
