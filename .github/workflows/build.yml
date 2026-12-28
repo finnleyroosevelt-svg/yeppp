@@ -92,7 +92,7 @@ jobs:
       - name: Install Fedora build dependencies
         run: |
           dnf install -y \
-            rust cargo clang llvm-devel openssl-devel libbpf-devel \
+            rust cargo rustfmt clippy clang llvm-devel openssl-devel libbpf-devel \
             elfutils-libelf-devel pkgconfig bpftool selinux-policy-devel \
             policycoreutils make rpm-build iproute procps-ng
           cargo --version

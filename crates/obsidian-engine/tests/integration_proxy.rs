@@ -16,14 +16,16 @@ async fn direct_tcp_forwarding_roundtrip() {
     });
 
     let connector = DirectConnector;
-    let mut stream = connector.connect_tcp("127.0.0.1", addr.port()).await.unwrap();
+    let mut stream = connector
+        .connect_tcp("127.0.0.1", addr.port())
+        .await
+        .unwrap();
     stream.write_all(b"ping").await.unwrap();
     stream.flush().await.unwrap();
     let mut buf = [0u8; 64];
     let n = stream.read(&mut buf).await.unwrap();
     assert_eq!(&buf[..n], b"ping");
 }
-
 
 #[tokio::test]
 async fn direct_udp_forwarding_roundtrip() {
@@ -37,7 +39,10 @@ async fn direct_udp_forwarding_roundtrip() {
     });
 
     let connector = DirectConnector;
-    let mut tunnel = connector.connect_udp("127.0.0.1", addr.port()).await.unwrap();
+    let mut tunnel = connector
+        .connect_udp("127.0.0.1", addr.port())
+        .await
+        .unwrap();
     tunnel.send(b"ping").await.unwrap();
     let reply = tunnel.recv().await.unwrap();
     assert_eq!(reply, b"ping");

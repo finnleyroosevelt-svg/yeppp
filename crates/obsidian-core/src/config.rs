@@ -41,8 +41,6 @@ pub struct FileConfig {
     pub bpf_object: Option<String>,
     #[serde(default)]
     pub enforcement_mode: Option<String>,
-    #[serde(default)]
-    #[serde(default)]
 }
 
 pub fn load_config(path: &Path) -> AnyhowResult<FileConfig> {
