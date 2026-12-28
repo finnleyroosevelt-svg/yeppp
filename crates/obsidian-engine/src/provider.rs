@@ -61,7 +61,7 @@ fn parse_provider_yaml(content: &str, filter: Option<&str>) -> Result<Vec<ProxyD
                 return Err(format!("unsupported provider yaml key: {}", k));
             }
         }
-        map.get(&serde_yaml::Value::String("proxies".into()))
+        map.get(serde_yaml::Value::String("proxies".into()))
             .cloned()
             .ok_or_else(|| "provider yaml missing proxies list".to_string())?
     } else if value.is_sequence() {

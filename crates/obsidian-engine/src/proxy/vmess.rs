@@ -675,7 +675,7 @@ impl AsyncWrite for VmessStream {
         let take = buf.len().min(VMESS_MAX_PAYLOAD);
         let frame = me
             .encrypt_frame(&buf[..take])
-            .map_err(|e| io::Error::other(e))?;
+            .map_err(io::Error::other)?;
         me.out = frame;
         me.out_pos = 0;
         match me.poll_drain_out(cx) {

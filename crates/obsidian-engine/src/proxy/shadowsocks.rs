@@ -455,7 +455,7 @@ impl SsStream {
                     let salt = self.raw[..salt_size].to_vec();
                     self.dec_key = Some(
                         derive_subkey(&self.master, &salt, self.kind.key_size())
-                            .map_err(|e| io::Error::other(e))?,
+                            .map_err(io::Error::other)?,
                     );
                     self.raw.drain(..salt_size);
                     self.dec_state = DecState::WaitLen;
@@ -592,10 +592,10 @@ impl AsyncWrite for SsStream {
         let payload = &buf[..take];
         let len_bytes = (payload.len() as u16).to_be_bytes();
         let ct_len = aead_seal(me.kind, &me.enc_key, &me.enc_nonce, &len_bytes)
-            .map_err(|e| io::Error::other(e))?;
+            .map_err(io::Error::other)?;
         increment_nonce_le(&mut me.enc_nonce);
         let ct_payload = aead_seal(me.kind, &me.enc_key, &me.enc_nonce, payload)
-            .map_err(|e| io::Error::other(e))?;
+            .map_err(io::Error::other)?;
         increment_nonce_le(&mut me.enc_nonce);
         me.out.clear();
         me.out_pos = 0;

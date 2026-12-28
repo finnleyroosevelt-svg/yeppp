@@ -409,7 +409,7 @@ impl RuleSetData {
                 }
             }
             let payload = map
-                .get(&serde_yaml::Value::String("payload".into()))
+                .get(serde_yaml::Value::String("payload".into()))
                 .and_then(|p| p.as_sequence())
                 .ok_or_else(|| "rule-provider missing payload list".to_string())?;
             let mut out = Vec::with_capacity(payload.len());
