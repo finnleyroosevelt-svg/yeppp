@@ -108,7 +108,7 @@ fn profile_switch_and_persist() {
     assert!(pm.get(&id1).unwrap().active);
     assert!(!pm.get(&id2).unwrap().active);
     // reload from disk
-    let mut pm2 = ProfileManager::new(dir.path().to_path_buf());
+    let pm2 = ProfileManager::new(dir.path().to_path_buf());
     assert!(pm2.active_id().is_some());
 }
 
@@ -131,5 +131,4 @@ fn routing_rule_parse_and_eval() {
 #[test]
 fn dns_cache() {
     // smoke
-    assert!(true);
 }
