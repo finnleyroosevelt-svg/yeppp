@@ -12,7 +12,10 @@ const MIHOMO_URL: &str =
     "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-v1.19.36.gz";
 
 fn sha256_file(p: &Path) -> String {
-    let out = Command::new("sha256sum").arg(p).output().expect("sha256sum");
+    let out = Command::new("sha256sum")
+        .arg(p)
+        .output()
+        .expect("sha256sum");
     let s = String::from_utf8_lossy(&out.stdout);
     s.split_whitespace().next().unwrap_or("").to_string()
 }
@@ -41,11 +44,19 @@ fn ensure_mihomo() -> PathBuf {
     assert_eq!(sha256_file(&gz), MIHOMO_GZ_SHA, "gz checksum mismatch");
     let status = Command::new("bash")
         .arg("-c")
-        .arg(format!("gunzip -c '{}' > '{}'", gz.display(), cache.display()))
+        .arg(format!(
+            "gunzip -c '{}' > '{}'",
+            gz.display(),
+            cache.display()
+        ))
         .status()
         .expect("gunzip");
     assert!(status.success(), "gunzip failed");
-    assert_eq!(sha256_file(&cache), MIHOMO_BIN_SHA, "binary checksum mismatch");
+    assert_eq!(
+        sha256_file(&cache),
+        MIHOMO_BIN_SHA,
+        "binary checksum mismatch"
+    );
     let _ = std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o755));
     cache
 }
@@ -54,7 +65,10 @@ fn nobody_uid_gid() -> (u32, u32) {
     (65534, 65534)
 }
 
-fn make_supervisor(bin: &Path, dir: &tempfile::TempDir) -> (MihomoSupervisor, PathBuf, PathBuf, PathBuf) {
+fn make_supervisor(
+    bin: &Path,
+    dir: &tempfile::TempDir,
+) -> (MihomoSupervisor, PathBuf, PathBuf, PathBuf) {
     let runtime_dir = dir.path().join("run");
     let config_path = dir.path().join("config.yaml");
     let socket_path = runtime_dir.join("mihomo.sock");
@@ -84,7 +98,7 @@ async fn batch2_valid_config_loads() {
     let (sup, config_path, socket_path, _rd) = make_supervisor(&bin, &dir);
     let yaml = valid_yaml(&socket_path.to_string_lossy());
     sup.prepare_config(&MihomoConfig::default()).unwrap(); // ensure path
-    // write canonical yaml directly
+                                                           // write canonical yaml directly
     std::fs::write(&config_path, &yaml).unwrap();
     // validate via mihomo
     let (ok, out) = MihomoConfig::validate(&bin.to_string_lossy(), &config_path);
@@ -146,7 +160,10 @@ async fn batch2_activate_preserves_last_known_good() {
     assert!(res.is_err());
     // config file should remain the original good config
     let content = std::fs::read_to_string(&config_path).unwrap();
-    assert!(content.contains("mode: rule"), "original config should be preserved");
+    assert!(
+        content.contains("mode: rule"),
+        "original config should be preserved"
+    );
     sup.stop().unwrap();
 }
 
@@ -209,7 +226,10 @@ async fn batch2_activate_valid_config() {
     let content = std::fs::read_to_string(&config_path).unwrap();
     assert!(content.contains("mode: global"));
     // LKG preserved
-    assert!(Path::new(&sup.last_known_good_path()).exists(), "LKG should exist after activation");
+    assert!(
+        Path::new(&sup.last_known_good_path()).exists(),
+        "LKG should exist after activation"
+    );
     // controller reflects
     let (_s, body) = sup.controller_client().get_configs().unwrap();
     assert!(body.contains("global") || body.contains("mode"));

@@ -71,8 +71,19 @@ impl ControllerClient {
         let mut buf = Vec::new();
         stream.read_to_end(&mut buf)?;
         let text = String::from_utf8_lossy(&buf).to_string();
-        let status = text.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|s| s.parse::<u16>().ok()).unwrap_or(0);
-        let body = if let Some(idx) = text.find("\r\n\r\n") { text[idx + 4..].to_string() } else if let Some(idx) = text.find("\n\n") { text[idx + 2..].to_string() } else { String::new() };
+        let status = text
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(0);
+        let body = if let Some(idx) = text.find("\r\n\r\n") {
+            text[idx + 4..].to_string()
+        } else if let Some(idx) = text.find("\n\n") {
+            text[idx + 2..].to_string()
+        } else {
+            String::new()
+        };
         Ok((status, body))
     }
 
