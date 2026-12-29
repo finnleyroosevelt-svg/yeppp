@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/obsidian-adapter",
     "crates/obsidian-common",
     "crates/obsidian-core",
     "crates/obsidian-daemon",
