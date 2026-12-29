@@ -1,7 +1,7 @@
 //! VMess AEAD client.
 //!
 //! Implements the standard VMess AEAD request header and ChunkStream body
-//! framing used by v2ray/xray/mihomo:
+//! framing used by V2Ray/Xray:
 //!   EAuID(16) | ALength(18) | Nonce(8) | AHeader(len+16) | body
 //! Body ciphers: AES-128-GCM and ChaCha20-Poly1305. Legacy MD5 authentication,
 //! mux, ChunkMasking and GlobalPadding are not implemented and are rejected in

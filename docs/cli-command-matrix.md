@@ -141,26 +141,20 @@ Status legend:
 | Validate configuration | `IpcRequest::ConfigValidate` | `obsidianctl config-validate` |
 | Configuration path | `IpcRequest::ConfigPath` | `obsidianctl config-path` |
 
-## Mihomo
-
-| Product feature | Daemon operation | CLI command |
-|---|---|---|
-| Mihomo status | `IpcRequest::MihomoStatus` | `obsidianctl mihomo status` |
-| Mihomo start | `IpcRequest::MihomoStart` | `obsidianctl mihomo start` |
-| Mihomo stop | `IpcRequest::MihomoStop` | `obsidianctl mihomo stop` |
-| Mihomo restart | `IpcRequest::MihomoRestart` | `obsidianctl mihomo restart` |
-| Mihomo validate | `IpcRequest::MihomoValidate` | `obsidianctl mihomo validate` |
-| Mihomo version | `IpcRequest::MihomoVersion` | `obsidianctl mihomo version` |
-| Mihomo health | `IpcRequest::MihomoHealth` | `obsidianctl mihomo health` |
-| Mihomo proxy groups | `IpcRequest::MihomoProxyGroups` | `obsidianctl mihomo groups` |
-| Mihomo proxy select | `IpcRequest::MihomoProxySelect` | `obsidianctl mihomo select ...` |
-| Mihomo providers | `IpcRequest::MihomoProviders` | `obsidianctl mihomo providers` |
-| Mihomo provider update | `IpcRequest::MihomoProviderUpdate` | `obsidianctl mihomo provider-update ...` |
-| Mihomo DNS | `IpcRequest::MihomoDns` | `obsidianctl mihomo dns` |
-| Mihomo TUN | `IpcRequest::MihomoTun` | `obsidianctl mihomo tun` |
-
 ## Notes
 
-- `obsidianctl rules validate` is not a separate command; use `policy-validate`.
-- All commands support `--json` where implemented.
-- Unsupported operations are not listed as implemented.
+- The native engine is controlled through the typed engine operations above.
+  There is no separate external-controller command group or legacy proxy
+  runtime.
+- Mutating operations (rules, pending decisions, firewall reload/reconcile,
+  network start/stop/restart, profile import/use/update/delete, proxy/group
+  select, provider update, shutdown) require an admin peer; read-only lists,
+  status, diagnostics and tests use the daemon's ordinary local peer check.
+- `obsidianctl rules validate` is not a separate command; use
+  `policy-validate`.
+- `obsidianctl app-identify <pid>` and `app-show <pid>` take a positional PID.
+- Global `--json` and `--socket <path>` flags are parsed at the top level.
+- `events --follow` holds one connection open and receives repeated `Events`
+  frames while events arrive.
+- Unsupported operations are not listed as implemented and are rejected with
+  an explicit error rather than returning placeholder success.

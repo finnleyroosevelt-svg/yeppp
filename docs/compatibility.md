@@ -1,10 +1,18 @@
 # Obsidian Native Networking Engine: Compatibility Matrix
 
-This matrix describes the behavior implemented in source. **Nothing in this
-engine has been compiled or runtime-verified in this phase.** Entries marked
-"partial" have real implementation code but also explicit limitations; entries
-marked "unsupported" are rejected during profile parsing/validation with an
-explicit error, never silently ignored.
+This matrix describes the behavior implemented in source. The Rust
+workspace compiles and its formatting, Clippy, workspace tests, release build,
+BPF object build, SELinux policy build, RPM build, RPM content checks, and
+install/upgrade/uninstall lifecycle checks run on Fedora 44 and Fedora 45 in
+GitHub Actions. Unit and integration tests cover profile validation, routing
+rules, DNS caching/fake-IP/local UDP+TCP DNS, direct TCP/UDP roundtrips
+(including IPv6 loopback), IPC authorization and framing, engine profile
+lifecycle/rollback, and packaging layout. Entries marked "partial" have real
+implementation code but also explicit limitations; entries marked "unsupported"
+are rejected during profile parsing/validation with an explicit error, never
+silently ignored. End-to-end proxy protocol interoperability against real
+VMess/VLESS/Shadowsocks servers and privileged TUN/BPF/enforcing-SELinux paths
+remain runtime-unverified; see "Verification status" below.
 
 Run `obsidianctl compatibility` after building to get the same matrix from the
 engine itself.
@@ -38,11 +46,13 @@ engine itself.
 | Strict YAML import/validation | full | Unknown/unsupported directives rejected with explicit errors; original YAML preserved |
 | Export | full | Returns the original source YAML |
 | Multiple profiles, atomic persistence | full | Per-profile JSON with atomic temp-file + fsync + rename |
-| Profile activation rollback | partial | Failed apply restores the previous active profile; runtime verification pending |
+| Profile activation rollback | partial | Failed apply restores the previous active profile (offline/integration-tested for listener bind failure); full runtime rollback with privileged TUN/DNS services pending |
 | Subscription import/update | partial | HTTP(S) Clash YAML only; public-IP-only targets, DNS-pinned resolution, manual validated redirects, size cap; transactional update. Base64/URI subscription formats unsupported. |
 | Proxy providers | partial | HTTP/file YAML, strict unknown-key rejection, regex `filter`, transactional cache update, periodic refresh and health-check probing. |
 | Rule providers | partial | HTTP/file, `classical`/`domain`/`ipcidr` behavior, YAML `payload:` and text lines, strict unknown-key rejection, atomic cache update, periodic refresh, and live `RULE-SET` lookup in routing. Geo databases not supported. |
 | Privileged proxy/DNS listener ports (<1024) | unsupported | Rejected at validation: the engine is unprivileged; use ports >= 1024, or TUN `dns-hijack: any:53` for port 53 |
+| Conflicting listener ports | unsupported | Duplicate ports across `mixed-port`/`port`/`socks-port` are rejected explicitly instead of silently ignored at bind time |
+| `allow-lan: true` | unsupported | Rejected explicitly: local proxy inbound authorization needs a local process identity, so non-loopback LAN inbounds are not exposed; use TUN forwarding instead |
 | Subscription "rules" | partial | Rules inside subscribed YAML are applied; there is no separate subscription-rule transformation engine |
 
 ## Proxy groups
@@ -118,3 +128,23 @@ engine itself.
 | Rule persistence and nftables transactions | full | Rule mutations replace the whole nft chain in one atomic `nft -f` transaction before memory/storage commit with rollback; storage errors are returned; corrupt stored state fails startup closed |
 | Firewalld integration | partial | Firewalld state is only observed (`firewall-cmd --state` in diagnostics); Obsidian does not automatically reconcile firewalld reloads |
 | SQLite, eBPF, Polkit | reviewed | SQLite integrity check and corrupt-row errors fail closed; admin uid cross-checked against procfs before Polkit; eBPF attach failure falls back to nftables-only fail-closed mode (identity refinement unavailable) |
+
+## Verification status
+
+- **Compiled:** Rust Core/daemon/engine/CLI, BPF C/object, SELinux policy, and
+  Fedora RPMs build in the Fedora 44/45 CI jobs.
+- **Unit and integration tested (Fedora 44/45 CI):** profile parsing and
+  unsupported-directive rejection, routing precedence/rule sets/CIDR/no-resolve,
+  DNS resolver cache/fake-IP/mock-upstream and local UDP+TCP DNS server,
+  direct TCP/UDP forwarding (IPv4 and IPv6 loopback), proxy connector refusal
+  paths, engine profile apply/rollback/delete cleanup, IPC peer authorization
+  and malformed/oversized framing, config validation, packaging layout, and RPM
+  install/upgrade/uninstall lifecycle in a container.
+- **Runtime verified:** only unprivileged loopback networking and mock DNS
+  above. No production proxy server, nftables host enforcement, TUN interface,
+  eBPF attach, or SELinux-enforcing runtime path is claimed as verified.
+- **Blocked by host/runner safety:** kernel-level BPF load/attach/event delivery,
+  TUN IPv4/IPv6 forwarding, DNS leak/caching through a real TUN, and
+  SELinux-enforcing package/runtime tests require a disposable VM or host
+  privileges. The `linux-kernel-checks` job records them as `BLOCKED` when no
+  `/dev/kvm` VM harness is available and makes no host changes.

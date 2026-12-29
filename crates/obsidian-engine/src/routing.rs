@@ -323,7 +323,7 @@ impl RoutingRule {
     }
 }
 
-/// Match a Clash/Mihomo rule-provider domain pattern against a normalized
+/// Match a Clash rule-provider domain pattern against a normalized
 /// lowercase domain (no trailing dot):
 /// - `+.example.com`: apex and all subdomains
 /// - `.example.com`: strict subdomains only

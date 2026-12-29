@@ -1,6 +1,6 @@
 //! Obsidian native networking engine.
 //!
-//! Original implementation. No Mihomo fork, no meow-rs, no external proxy executable.
+//! Original implementation. No external proxy executable or third-party proxy runtime.
 
 pub mod config;
 pub mod dns;
