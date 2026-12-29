@@ -348,6 +348,7 @@ async fn ss_handle_tcp(
     let nonce_size = kind.nonce_size();
     let mut salt = vec![0u8; salt_size];
     if stream.read_exact(&mut salt).await.is_err() {
+        eprintln!("SS: salt read failed");
         return;
     }
     let subkey = ss_subkey(&master, &salt, kind.key_size());
@@ -357,6 +358,7 @@ async fn ss_handle_tcp(
         return;
     }
     let Ok(len_plain) = ss_open(kind, &subkey, &nonce, &len_ct) else {
+        eprintln!("SS: len_ct open failed");
         return;
     };
     if len_plain.len() != 2 {
@@ -369,10 +371,12 @@ async fn ss_handle_tcp(
         return;
     }
     let Ok(payload) = ss_open(kind, &subkey, &nonce, &payload_ct) else {
+        eprintln!("SS: payload open failed");
         return;
     };
     ss_incr_nonce(&mut nonce);
     let Some((consumed, host, port)) = ss_decode_addr(&payload) else {
+        eprintln!("SS: decode_addr failed, payload={:?}", payload);
         return;
     };
     targets.lock().unwrap().push((host, port));
