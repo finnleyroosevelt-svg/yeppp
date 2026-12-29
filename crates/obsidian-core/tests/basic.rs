@@ -451,9 +451,11 @@ fn daemon_config_validation_rejects_unsafe_values() {
         assert!(err.contains(needle), "missing {:?} in {:?}", needle, err);
     }
 
-    let mut missing = FileConfig::default();
-    missing.socket = Some("  ".into());
-    missing.engine_socket = Some("rel.sock".into());
+    let missing = FileConfig {
+        socket: Some("  ".into()),
+        engine_socket: Some("rel.sock".into()),
+        ..Default::default()
+    };
     let err = validate_file_config(&missing).unwrap_err();
     assert!(err.contains("socket must not be empty"));
     assert!(err.contains("engine_socket must be an absolute path"));
