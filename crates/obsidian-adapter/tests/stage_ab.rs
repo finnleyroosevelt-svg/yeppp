@@ -79,8 +79,10 @@ async fn stage_a_start_stop_cap_config() {
     let socket_path = runtime_dir.join("mihomo.sock");
     let (uid, gid) = nobody_uid_gid();
 
-    let mut cfg = MihomoConfig::default();
-    cfg.external_controller_unix = socket_path.to_string_lossy().to_string();
+    let cfg = MihomoConfig {
+        external_controller_unix: socket_path.to_string_lossy().to_string(),
+        ..Default::default()
+    };
     let sup = MihomoSupervisor::new(
         bin.to_string_lossy().to_string(),
         config_path.to_string_lossy().to_string(),
@@ -117,7 +119,6 @@ async fn stage_a_exit_detection() {
     let config_path = dir.path().join("config.yaml");
     let socket_path = runtime_dir.join("mihomo.sock");
     let (uid, gid) = nobody_uid_gid();
-    let cfg = MihomoConfig::default();
     let sup = MihomoSupervisor::new(
         bin.to_string_lossy().to_string(),
         config_path.to_string_lossy().to_string(),
@@ -126,8 +127,10 @@ async fn stage_a_exit_detection() {
         uid,
         gid,
     );
-    let mut c = cfg;
-    c.external_controller_unix = socket_path.to_string_lossy().to_string();
+    let c = MihomoConfig {
+        external_controller_unix: socket_path.to_string_lossy().to_string(),
+        ..Default::default()
+    };
     sup.prepare_config(&c).unwrap();
     sup.start().expect("start");
     let pid = sup.pid().unwrap();
@@ -162,8 +165,10 @@ async fn stage_b_version_and_configs() {
         uid,
         gid,
     );
-    let mut cfg = MihomoConfig::default();
-    cfg.external_controller_unix = socket_path.to_string_lossy().to_string();
+    let cfg = MihomoConfig {
+        external_controller_unix: socket_path.to_string_lossy().to_string(),
+        ..Default::default()
+    };
     sup.prepare_config(&cfg).unwrap();
     sup.start().expect("start");
     let client = sup.controller_client();
@@ -192,8 +197,10 @@ async fn stage_b_no_tcp_listener() {
         uid,
         gid,
     );
-    let mut cfg = MihomoConfig::default();
-    cfg.external_controller_unix = socket_path.to_string_lossy().to_string();
+    let cfg = MihomoConfig {
+        external_controller_unix: socket_path.to_string_lossy().to_string(),
+        ..Default::default()
+    };
     sup.prepare_config(&cfg).unwrap();
     // config must not contain TCP external-controller
     let yaml = std::fs::read_to_string(&config_path).unwrap();
@@ -227,8 +234,10 @@ async fn stage_b_unauthorized_access() {
         uid,
         gid,
     );
-    let mut cfg = MihomoConfig::default();
-    cfg.external_controller_unix = socket_path.to_string_lossy().to_string();
+    let cfg = MihomoConfig {
+        external_controller_unix: socket_path.to_string_lossy().to_string(),
+        ..Default::default()
+    };
     sup.prepare_config(&cfg).unwrap();
     sup.start().expect("start");
     // attempt connect as uid 1 (bin) should fail due to 0600/0700 perms
@@ -271,8 +280,10 @@ async fn stage_b_socket_perms() {
         uid,
         gid,
     );
-    let mut cfg = MihomoConfig::default();
-    cfg.external_controller_unix = socket_path.to_string_lossy().to_string();
+    let cfg = MihomoConfig {
+        external_controller_unix: socket_path.to_string_lossy().to_string(),
+        ..Default::default()
+    };
     sup.prepare_config(&cfg).unwrap();
     sup.start().expect("start");
     let meta = std::fs::metadata(&socket_path).unwrap();
