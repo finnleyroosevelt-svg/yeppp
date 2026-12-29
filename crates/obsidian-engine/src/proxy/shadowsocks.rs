@@ -260,6 +260,7 @@ impl ProxyConnector for SsConnector {
         port: u16,
     ) -> Result<Box<dyn AsyncReadWrite>, String> {
         let (kind, master, _pw) = self.params()?;
+        eprintln!("SS-CLIENT: connect_tcp target={} port={}", target, port);
         let mut stream = crate::transport::connect_tcp(&self.def.server, self.def.port)
             .await
             .map_err(|e| format!("connect shadowsocks server: {}", e))?;
@@ -290,6 +291,7 @@ impl ProxyConnector for SsConnector {
             .await
             .map_err(|e| e.to_string())?;
         stream.flush().await.map_err(|e| e.to_string())?;
+        eprintln!("SS-CLIENT: addr frame sent bytes={}", out_buf.len());
 
         let ss = SsStream::new(Box::pin(stream), kind, Some((subkey, nonce)), master);
         Ok(Box::new(ss))
@@ -380,6 +382,7 @@ struct SsStream {
 
 #[derive(PartialEq, Eq)]
 #[allow(clippy::enum_variant_names)]
+#[derive(Debug)]
 enum DecState {
     WaitSalt,
     WaitLen,
@@ -429,6 +432,7 @@ impl SsStream {
                     let n = rb.filled().len();
                     if n == 0 {
                         self.eof_seen = true;
+                        eprintln!("SS-CLIENT: inner EOF (raw_len={})", self.raw.len());
                         if self.raw.is_empty() {
                             return Poll::Ready(Ok(()));
                         }
@@ -543,6 +547,7 @@ impl AsyncRead for SsStream {
             if me.plain_pos < me.plain.len() {
                 continue;
             }
+            eprintln!("SS-CLIENT: poll_read state={:?} raw_len={} plain_len={}", me.dec_state, me.raw.len(), me.plain.len());
             // Need more raw data.
             let need = match me.dec_state {
                 DecState::WaitSalt => me.kind.salt_size(),
@@ -558,6 +563,7 @@ impl AsyncRead for SsStream {
                 Poll::Ready(Ok(())) => {
                     // EOF at frame boundary.
                     if me.raw.is_empty() {
+                        eprintln!("SS-CLIENT: poll_read EOF at frame boundary");
                         return Poll::Ready(Ok(()));
                     }
                     me.decrypt_available()?;
@@ -578,6 +584,7 @@ impl AsyncWrite for SsStream {
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         let me = &mut *self;
+        eprintln!("SS-CLIENT: poll_write buf_len={} out_pending={}", buf.len(), me.out.len());
         if !me.out.is_empty() {
             match me.poll_drain_out(cx) {
                 Poll::Pending => return Poll::Pending,
@@ -601,6 +608,7 @@ impl AsyncWrite for SsStream {
         me.out_pos = 0;
         me.out.extend_from_slice(&ct_len);
         me.out.extend_from_slice(&ct_payload);
+        eprintln!("SS-CLIENT: poll_write framed take={} out_len={}", take, me.out.len());
         // The complete encrypted frame is now buffered. A pending flush is
         // allowed; a write error must be returned instead of hidden.
         match me.poll_drain_out(cx) {
