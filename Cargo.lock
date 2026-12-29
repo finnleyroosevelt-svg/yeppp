@@ -1158,6 +1158,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "obsidian-adapter"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "hex",
+ "libc",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "obsidian-bpf"
 version = "0.1.0"
 dependencies = [
