@@ -143,6 +143,13 @@ impl MihomoSupervisor {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if client.available() {
+                // Enforce restrictive socket permissions (Mihomo may create
+                // the socket with looser defaults).
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(
+                    &self.controller_socket,
+                    std::fs::Permissions::from_mode(0o600),
+                );
                 // verify cap eff
                 if !harden::child_cap_eff_zero(pid) {
                     let _ = self.stop();
