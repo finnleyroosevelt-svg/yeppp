@@ -1,3 +1,4 @@
+use serde::ser::Error as _;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 
@@ -12,6 +13,9 @@ pub struct PeerCredentials {
 
 pub fn encode_frame<T: Serialize>(value: &T) -> Result<Vec<u8>, serde_json::Error> {
     let payload = serde_json::to_vec(value)?;
+    if payload.len() > MAX_FRAME_SIZE {
+        return Err(serde_json::Error::custom("frame too large"));
+    }
     let len = payload.len() as u32;
     let mut buf = Vec::with_capacity(4 + payload.len());
     buf.extend_from_slice(&len.to_be_bytes());
@@ -24,7 +28,7 @@ pub fn decode_frame<T: for<'de> Deserialize<'de>>(buf: &[u8]) -> Result<T, serde
         return Err(serde::de::Error::custom("short frame"));
     }
     let len = u32::from_be_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
-    if len > MAX_FRAME_SIZE || buf.len() < 4 + len {
+    if len > MAX_FRAME_SIZE || buf.len() != 4 + len {
         return Err(serde::de::Error::custom("invalid frame length"));
     }
     serde_json::from_slice(&buf[4..4 + len])
