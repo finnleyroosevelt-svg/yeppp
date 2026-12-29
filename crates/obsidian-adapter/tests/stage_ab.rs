@@ -20,7 +20,10 @@ fn sha256_file(p: &Path) -> String {
     s.split_whitespace().next().unwrap_or("").to_string()
 }
 
+static MIHOMO_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn ensure_mihomo() -> PathBuf {
+    let _guard = MIHOMO_LOCK.lock().unwrap();
     if let Ok(v) = std::env::var("MIHOMO_BIN") {
         let p = PathBuf::from(v);
         if p.exists() {
@@ -43,24 +46,24 @@ fn ensure_mihomo() -> PathBuf {
         .expect("curl");
     assert!(status.success(), "download failed");
     assert_eq!(sha256_file(&gz), MIHOMO_GZ_SHA, "gz checksum mismatch");
-    // gunzip
-    let f = std::fs::File::create(&cache).unwrap();
-    let _ = f;
+    let tmpbin = PathBuf::from(format!("{}.tmp", cache.display()));
     let status = Command::new("bash")
         .arg("-c")
         .arg(format!(
             "gunzip -c '{}' > '{}'",
             gz.display(),
-            cache.display()
+            tmpbin.display()
         ))
         .status()
         .expect("gunzip");
     assert!(status.success(), "gunzip failed");
     assert_eq!(
-        sha256_file(&cache),
+        sha256_file(&tmpbin),
         MIHOMO_BIN_SHA,
         "binary checksum mismatch"
     );
+    let _ = std::fs::remove_file(&cache);
+    std::fs::rename(&tmpbin, &cache).expect("rename");
     let _ = std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o755));
     cache
 }
