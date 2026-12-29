@@ -94,7 +94,7 @@ async fn dns_configured_upstream_udp_tcp_cache_and_no_system_resolver_leak() {
     })
     .await;
     assert_eq!(first.unwrap(), vec![IpAddr::V4(v4)]);
-    let (mut resolver, second) = run_blocking(move || {
+    let (resolver, second) = run_blocking(move || {
         let r = resolver.resolve_real("real.test");
         (resolver, r)
     })
