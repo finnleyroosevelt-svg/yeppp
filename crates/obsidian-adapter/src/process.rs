@@ -182,6 +182,65 @@ impl MihomoSupervisor {
         }
     }
 
+    pub fn validate_config_path(&self, path: &str) -> (bool, String) {
+        crate::config::MihomoConfig::validate(&self.binary, std::path::Path::new(path))
+    }
+
+    pub fn last_known_good_path(&self) -> String {
+        format!("{}.lkg", self.config_path)
+    }
+
+    pub fn backup_current_config(&self) -> std::io::Result<()> {
+        let lkg = self.last_known_good_path();
+        if std::path::Path::new(&self.config_path).exists() {
+            std::fs::copy(&self.config_path, &lkg)?;
+        }
+        Ok(())
+    }
+
+    /// Validate and atomically activate a new config (given as raw YAML text).
+    /// Preserves the exact bytes provided. On failure, restores last-known-good.
+    pub fn activate_config_text(&self, new_config: &str) -> Result<(), String> {
+        let tmp = format!("{}.candidate", self.config_path);
+        std::fs::write(&tmp, new_config).map_err(|e| e.to_string())?;
+        let (ok, out) = self.validate_config_path(&tmp);
+        if !ok {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("invalid config: {}", crate::redact::redact(&out)));
+        }
+        let _ = self.backup_current_config();
+        // atomic replace
+        if let Err(e) = std::fs::rename(&tmp, &self.config_path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.to_string());
+        }
+        // restart if running
+        if self.pid().is_some() {
+            if let Err(e) = self.stop() {
+                let _ = self.restore_last_known_good();
+                return Err(e);
+            }
+            if let Err(e) = self.start() {
+                let _ = self.restore_last_known_good();
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn restore_last_known_good(&self) -> Result<(), String> {
+        let lkg = self.last_known_good_path();
+        if !std::path::Path::new(&lkg).exists() {
+            return Err("no last-known-good config".to_string());
+        }
+        std::fs::copy(&lkg, &self.config_path).map_err(|e| e.to_string())?;
+        if self.pid().is_some() {
+            let _ = self.stop();
+            let _ = self.start();
+        }
+        Ok(())
+    }
+
     pub fn pid(&self) -> Option<u32> {
         self.child.lock().unwrap().as_ref().map(|c| c.id())
     }
