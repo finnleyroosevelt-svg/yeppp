@@ -2,9 +2,9 @@ mod common;
 
 use common::spawn_fake_helper;
 use obsidian_engine::engine::Engine;
+use obsidian_engine::helper_client;
 use obsidian_engine::netstack::{run_tun, DnsHijackConfig};
 use obsidian_engine::tun::TunDevice;
-use obsidian_engine::helper_client;
 use std::net::IpAddr;
 use std::os::unix::io::RawFd;
 use std::path::PathBuf;
@@ -19,9 +19,17 @@ fn tun_available() -> bool {
 }
 
 fn create_tun_fd() -> Result<RawFd, String> {
-    let fd = unsafe { libc::open(b"/dev/net/tun\0".as_ptr() as *const libc::c_char, libc::O_RDWR) };
+    let fd = unsafe {
+        libc::open(
+            b"/dev/net/tun\0".as_ptr() as *const libc::c_char,
+            libc::O_RDWR,
+        )
+    };
     if fd < 0 {
-        return Err(format!("open /dev/net/tun: {}", std::io::Error::last_os_error()));
+        return Err(format!(
+            "open /dev/net/tun: {}",
+            std::io::Error::last_os_error()
+        ));
     }
     let mut ifr: libc::ifreq = unsafe { std::mem::zeroed() };
     for (i, b) in TUN_NAME.as_bytes().iter().enumerate() {
@@ -32,8 +40,13 @@ fn create_tun_fd() -> Result<RawFd, String> {
     ifr.ifr_ifru.ifru_flags = (libc::IFF_TUN | libc::IFF_NO_PI) as libc::c_short;
     let rc = unsafe { libc::ioctl(fd, libc::TUNSETIFF, &mut ifr) };
     if rc < 0 {
-        unsafe { libc::close(fd); }
-        return Err(format!("ioctl TUNSETIFF: {}", std::io::Error::last_os_error()));
+        unsafe {
+            libc::close(fd);
+        }
+        return Err(format!(
+            "ioctl TUNSETIFF: {}",
+            std::io::Error::last_os_error()
+        ));
     }
     Ok(fd)
 }
@@ -48,7 +61,10 @@ async fn tun_device_lifecycle_only_not_forwarding() {
     let fd = match create_tun_fd() {
         Ok(fd) => fd,
         Err(e) => {
-            println!("NETWORKING_MATRIX_BLOCKED: TUN device creation failed: {}", e);
+            println!(
+                "NETWORKING_MATRIX_BLOCKED: TUN device creation failed: {}",
+                e
+            );
             return;
         }
     };
@@ -67,8 +83,13 @@ async fn tun_device_lifecycle_only_not_forwarding() {
     let dev = match TunDevice::from_raw_fd(fd, 1500) {
         Ok(d) => d,
         Err(e) => {
-            println!("NETWORKING_MATRIX_BLOCKED: TunDevice::from_raw_fd failed: {}", e);
-            unsafe { libc::close(fd); }
+            println!(
+                "NETWORKING_MATRIX_BLOCKED: TunDevice::from_raw_fd failed: {}",
+                e
+            );
+            unsafe {
+                libc::close(fd);
+            }
             return;
         }
     };
@@ -94,7 +115,9 @@ async fn tun_device_lifecycle_only_not_forwarding() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     let _ = tx.send(true);
     match tokio::time::timeout(Duration::from_secs(5), handle).await {
-        Ok(Ok(Ok(()))) => println!("TUN LIFECYCLE ONLY: PASS (packet forwarding not validated by this test)"),
+        Ok(Ok(Ok(()))) => {
+            println!("TUN LIFECYCLE ONLY: PASS (packet forwarding not validated by this test)")
+        }
         Ok(Ok(Err(e))) => println!("TUN run_tun returned error: {}", e),
         Ok(Err(e)) => println!("TUN task panicked: {}", e),
         Err(_) => println!("TUN shutdown timed out"),

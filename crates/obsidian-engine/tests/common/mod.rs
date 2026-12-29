@@ -58,7 +58,9 @@ impl Drop for TestServer {
     }
 }
 
-fn new_state(addr: SocketAddr) -> (
+fn new_state(
+    addr: SocketAddr,
+) -> (
     Arc<Mutex<Vec<(String, u16)>>>,
     Arc<AtomicUsize>,
     Arc<AtomicUsize>,
@@ -218,28 +220,40 @@ fn ss_seal(kind: SsCipher, key: &[u8], nonce: &[u8], plain: &[u8]) -> Vec<u8> {
             .unwrap()
             .encrypt(
                 aes_gcm::Nonce::from_slice(nonce),
-                Payload { msg: plain, aad: &[] },
+                Payload {
+                    msg: plain,
+                    aad: &[],
+                },
             )
             .unwrap(),
         SsCipher::Aes256Gcm => Aes256Gcm::new_from_slice(key)
             .unwrap()
             .encrypt(
                 aes_gcm::Nonce::from_slice(nonce),
-                Payload { msg: plain, aad: &[] },
+                Payload {
+                    msg: plain,
+                    aad: &[],
+                },
             )
             .unwrap(),
         SsCipher::ChaCha => ChaCha20Poly1305::new_from_slice(key)
             .unwrap()
             .encrypt(
                 chacha20poly1305::Nonce::from_slice(nonce),
-                Payload { msg: plain, aad: &[] },
+                Payload {
+                    msg: plain,
+                    aad: &[],
+                },
             )
             .unwrap(),
         SsCipher::XChaCha => XChaCha20Poly1305::new_from_slice(key)
             .unwrap()
             .encrypt(
                 XNonce::from_slice(nonce),
-                Payload { msg: plain, aad: &[] },
+                Payload {
+                    msg: plain,
+                    aad: &[],
+                },
             )
             .unwrap(),
     }
@@ -247,30 +261,21 @@ fn ss_seal(kind: SsCipher, key: &[u8], nonce: &[u8], plain: &[u8]) -> Vec<u8> {
 
 fn ss_open(kind: SsCipher, key: &[u8], nonce: &[u8], ct: &[u8]) -> Result<Vec<u8>, String> {
     let res = match kind {
-        SsCipher::Aes128Gcm => Aes128Gcm::new_from_slice(key)
-            .unwrap()
-            .decrypt(
-                aes_gcm::Nonce::from_slice(nonce),
-                Payload { msg: ct, aad: &[] },
-            ),
-        SsCipher::Aes256Gcm => Aes256Gcm::new_from_slice(key)
-            .unwrap()
-            .decrypt(
-                aes_gcm::Nonce::from_slice(nonce),
-                Payload { msg: ct, aad: &[] },
-            ),
-        SsCipher::ChaCha => ChaCha20Poly1305::new_from_slice(key)
-            .unwrap()
-            .decrypt(
-                chacha20poly1305::Nonce::from_slice(nonce),
-                Payload { msg: ct, aad: &[] },
-            ),
+        SsCipher::Aes128Gcm => Aes128Gcm::new_from_slice(key).unwrap().decrypt(
+            aes_gcm::Nonce::from_slice(nonce),
+            Payload { msg: ct, aad: &[] },
+        ),
+        SsCipher::Aes256Gcm => Aes256Gcm::new_from_slice(key).unwrap().decrypt(
+            aes_gcm::Nonce::from_slice(nonce),
+            Payload { msg: ct, aad: &[] },
+        ),
+        SsCipher::ChaCha => ChaCha20Poly1305::new_from_slice(key).unwrap().decrypt(
+            chacha20poly1305::Nonce::from_slice(nonce),
+            Payload { msg: ct, aad: &[] },
+        ),
         SsCipher::XChaCha => XChaCha20Poly1305::new_from_slice(key)
             .unwrap()
-            .decrypt(
-                XNonce::from_slice(nonce),
-                Payload { msg: ct, aad: &[] },
-            ),
+            .decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad: &[] }),
     };
     res.map_err(|_| "shadowsocks decrypt failed".to_string())
 }
@@ -324,10 +329,7 @@ async fn ss_write_frame(
     ss_incr_nonce(nonce);
     let payload_ct = ss_seal(kind, key, nonce, payload);
     ss_incr_nonce(nonce);
-    stream
-        .write_all(&len_ct)
-        .await
-        .map_err(|e| e.to_string())?;
+    stream.write_all(&len_ct).await.map_err(|e| e.to_string())?;
     stream
         .write_all(&payload_ct)
         .await
@@ -520,26 +522,17 @@ async fn vless_read_addr(stream: &mut TcpStream) -> Result<(String, u16), String
     let host = match atyp[0] {
         1 => {
             let mut b = [0u8; 4];
-            stream
-                .read_exact(&mut b)
-                .await
-                .map_err(|e| e.to_string())?;
+            stream.read_exact(&mut b).await.map_err(|e| e.to_string())?;
             Ipv4Addr::from(b).to_string()
         }
         3 => {
             let mut b = [0u8; 16];
-            stream
-                .read_exact(&mut b)
-                .await
-                .map_err(|e| e.to_string())?;
+            stream.read_exact(&mut b).await.map_err(|e| e.to_string())?;
             Ipv6Addr::from(b).to_string()
         }
         2 => {
             let mut l = [0u8; 1];
-            stream
-                .read_exact(&mut l)
-                .await
-                .map_err(|e| e.to_string())?;
+            stream.read_exact(&mut l).await.map_err(|e| e.to_string())?;
             let mut host = vec![0u8; l[0] as usize];
             stream
                 .read_exact(&mut host)
@@ -550,10 +543,7 @@ async fn vless_read_addr(stream: &mut TcpStream) -> Result<(String, u16), String
         other => return Err(format!("unsupported address type {}", other)),
     };
     let mut p = [0u8; 2];
-    stream
-        .read_exact(&mut p)
-        .await
-        .map_err(|e| e.to_string())?;
+    stream.read_exact(&mut p).await.map_err(|e| e.to_string())?;
     Ok((host, u16::from_be_bytes(p)))
 }
 
@@ -627,9 +617,7 @@ async fn vless_handle(
 pub async fn spawn_vless_server(uuid: &str) -> TestServer {
     let parsed = uuid::Uuid::parse_str(uuid).expect("uuid");
     let uuid_bytes = *parsed.as_bytes();
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind VLESS");
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind VLESS");
     let addr = listener.local_addr().unwrap();
     let (targets, accepted, active, datagrams) = new_state(addr);
     let acc = accepted.clone();
@@ -784,14 +772,20 @@ impl VmessBodyCipher {
                 .map_err(|_| "bad key".to_string())?
                 .encrypt(
                     aes_gcm::Nonce::from_slice(nonce),
-                    Payload { msg: plain, aad: &[] },
+                    Payload {
+                        msg: plain,
+                        aad: &[],
+                    },
                 )
                 .map_err(|_| "vmess encrypt failed".to_string()),
             VmessBodyCipher::ChaCha20Poly1305(k) => ChaCha20Poly1305::new_from_slice(k)
                 .map_err(|_| "bad key".to_string())?
                 .encrypt(
                     chacha20poly1305::Nonce::from_slice(nonce),
-                    Payload { msg: plain, aad: &[] },
+                    Payload {
+                        msg: plain,
+                        aad: &[],
+                    },
                 )
                 .map_err(|_| "vmess encrypt failed".to_string()),
         }
@@ -824,7 +818,12 @@ fn vmess_chunk_nonce(iv: &[u8; 16], count: u16) -> [u8; 12] {
     nonce
 }
 
-fn aes128_seal(key: &[u8; 16], nonce: &[u8; 12], aad: &[u8], plain: &[u8]) -> Result<Vec<u8>, String> {
+fn aes128_seal(
+    key: &[u8; 16],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    plain: &[u8],
+) -> Result<Vec<u8>, String> {
     let c = Aes128Gcm::new_from_slice(key).map_err(|_| "bad key".to_string())?;
     c.encrypt(
         aes_gcm::Nonce::from_slice(nonce),
@@ -835,11 +834,8 @@ fn aes128_seal(key: &[u8; 16], nonce: &[u8; 12], aad: &[u8], plain: &[u8]) -> Re
 
 fn aes128_open(key: &[u8; 16], nonce: &[u8; 12], aad: &[u8], ct: &[u8]) -> Result<Vec<u8>, String> {
     let c = Aes128Gcm::new_from_slice(key).map_err(|_| "bad key".to_string())?;
-    c.decrypt(
-        aes_gcm::Nonce::from_slice(nonce),
-        Payload { msg: ct, aad },
-    )
-    .map_err(|_| "aes decrypt failed".to_string())
+    c.decrypt(aes_gcm::Nonce::from_slice(nonce), Payload { msg: ct, aad })
+        .map_err(|_| "aes decrypt failed".to_string())
 }
 
 fn take16(v: &[u8], off: usize) -> [u8; 16] {
@@ -919,8 +915,7 @@ async fn vmess_handle(
     if header.len() != header_len {
         return;
     }
-    let Some((body_iv, body_key, response_v, security, host, port)) =
-        vmess_parse_header(&header)
+    let Some((body_iv, body_key, response_v, security, host, port)) = vmess_parse_header(&header)
     else {
         return;
     };
@@ -997,9 +992,7 @@ async fn vmess_handle(
 pub async fn spawn_vmess_server(uuid: &str) -> TestServer {
     let parsed = uuid::Uuid::parse_str(uuid).expect("uuid");
     let uuid_bytes = *parsed.as_bytes();
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind VMess");
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind VMess");
     let addr = listener.local_addr().unwrap();
     let (targets, accepted, active, datagrams) = new_state(addr);
     let acc = accepted.clone();
@@ -1044,19 +1037,17 @@ pub fn spawn_fake_helper(socket_path: &std::path::Path) {
             std::thread::spawn(move || {
                 use std::os::unix::io::AsRawFd;
                 loop {
-                    let (bytes, passed) = match obsidian_common::helper_io::recv_frame_fd(
-                        conn.as_raw_fd(),
-                    ) {
-                        Ok(v) => v,
-                        Err(_) => break,
-                    };
+                    let (bytes, passed) =
+                        match obsidian_common::helper_io::recv_frame_fd(conn.as_raw_fd()) {
+                            Ok(v) => v,
+                            Err(_) => break,
+                        };
                     if let Some(fd) = passed {
                         unsafe {
                             libc::close(fd);
                         }
                     }
-                    let Ok(req) =
-                        serde_json::from_slice::<obsidian_common::HelperRequest>(&bytes)
+                    let Ok(req) = serde_json::from_slice::<obsidian_common::HelperRequest>(&bytes)
                     else {
                         break;
                     };
@@ -1250,10 +1241,7 @@ pub async fn spawn_dns_mock(answers: Vec<(String, u16, IpAddr)>) -> DnsMock {
             };
             let query = buf[..n].to_vec();
             if let Some((name, qtype, _)) = dns_parse_question(&query) {
-                q_udp
-                    .lock()
-                    .unwrap()
-                    .push((name, qtype, "udp".to_string()));
+                q_udp.lock().unwrap().push((name, qtype, "udp".to_string()));
             }
             let resp = dns_build_answer(&query, &ans_udp);
             if !resp.is_empty() {
@@ -1283,10 +1271,7 @@ pub async fn spawn_dns_mock(answers: Vec<(String, u16, IpAddr)>) -> DnsMock {
                         break;
                     }
                     if let Some((name, qtype, _)) = dns_parse_question(&query) {
-                        q_cl
-                            .lock()
-                            .unwrap()
-                            .push((name, qtype, "tcp".to_string()));
+                        q_cl.lock().unwrap().push((name, qtype, "tcp".to_string()));
                     }
                     let resp = dns_build_answer(&query, &a_cl);
                     if resp.is_empty() {

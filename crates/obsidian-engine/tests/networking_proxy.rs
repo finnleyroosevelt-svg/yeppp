@@ -21,10 +21,11 @@ async fn tcp_roundtrip(
     payload: &[u8],
     label: &str,
 ) {
-    let mut stream = tokio::time::timeout(Duration::from_secs(5), connector.connect_tcp(target, port))
-        .await
-        .unwrap_or_else(|_| panic!("{}: connect_tcp timed out", label))
-        .unwrap_or_else(|e| panic!("{}: connect_tcp failed: {}", label, e));
+    let mut stream =
+        tokio::time::timeout(Duration::from_secs(5), connector.connect_tcp(target, port))
+            .await
+            .unwrap_or_else(|_| panic!("{}: connect_tcp timed out", label))
+            .unwrap_or_else(|e| panic!("{}: connect_tcp failed: {}", label, e));
     stream
         .write_all(payload)
         .await
@@ -46,10 +47,11 @@ async fn udp_roundtrip(
     payload: &[u8],
     label: &str,
 ) {
-    let mut tunnel = tokio::time::timeout(Duration::from_secs(5), connector.connect_udp(target, port))
-        .await
-        .unwrap_or_else(|_| panic!("{}: connect_udp timed out", label))
-        .unwrap_or_else(|e| panic!("{}: connect_udp failed: {}", label, e));
+    let mut tunnel =
+        tokio::time::timeout(Duration::from_secs(5), connector.connect_udp(target, port))
+            .await
+            .unwrap_or_else(|_| panic!("{}: connect_udp timed out", label))
+            .unwrap_or_else(|e| panic!("{}: connect_udp failed: {}", label, e));
     tunnel
         .send(payload)
         .await
@@ -171,13 +173,19 @@ async fn vless_real_tcp_and_udp() {
         .connect_udp("vless.example.test", 5353)
         .await
         .expect("VLESS UDP connect");
-    tunnel.send(b"vless-udp-one").await.expect("VLESS UDP send 1");
+    tunnel
+        .send(b"vless-udp-one")
+        .await
+        .expect("VLESS UDP send 1");
     let first = tokio::time::timeout(Duration::from_secs(5), tunnel.recv())
         .await
         .expect("VLESS UDP recv 1 timeout")
         .expect("VLESS UDP recv 1");
     assert_eq!(first, b"vless-udp-one");
-    tunnel.send(b"vless-udp-two").await.expect("VLESS UDP send 2");
+    tunnel
+        .send(b"vless-udp-two")
+        .await
+        .expect("VLESS UDP send 2");
     let second = tokio::time::timeout(Duration::from_secs(5), tunnel.recv())
         .await
         .expect("VLESS UDP recv 2 timeout")

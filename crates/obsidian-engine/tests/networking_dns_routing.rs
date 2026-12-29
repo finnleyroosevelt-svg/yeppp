@@ -149,9 +149,7 @@ async fn dns_configured_upstream_udp_tcp_cache_and_no_system_resolver_leak() {
     let resolver = DnsResolver::new(DnsConfig::default());
     let result = run_blocking(move || resolver.resolve_real("leak-check.invalid")).await;
     assert!(
-        result
-            .unwrap_err()
-            .contains("no nameservers configured"),
+        result.unwrap_err().contains("no nameservers configured"),
         "no-nameserver resolution must fail instead of using the system resolver"
     );
 }
@@ -449,7 +447,13 @@ rules:
         vl.target_seen("group.example.test", 443),
         "selected group proxy did not receive TCP traffic"
     );
-    engine_udp(&engine, "group.example.test", 5353, b"group-selected-vl-udp").await;
+    engine_udp(
+        &engine,
+        "group.example.test",
+        5353,
+        b"group-selected-vl-udp",
+    )
+    .await;
     assert!(
         vl.target_seen("group.example.test", 5353),
         "selected group proxy did not receive UDP traffic"
@@ -529,13 +533,7 @@ rules:
     assert!(!proxy_err.is_empty());
 
     let direct = spawn_tcp_echo(&format!("127.0.0.1:{}", closed_port)).await;
-    engine_tcp(
-        &engine,
-        "127.0.0.1",
-        closed_port,
-        b"direct-reconnected",
-    )
-    .await;
+    engine_tcp(&engine, "127.0.0.1", closed_port, b"direct-reconnected").await;
     assert_eq!(direct.accepted.load(Ordering::SeqCst), 1);
 
     let ss = spawn_ss_server_at("aes-128-gcm", "reconnect-password", ss_port).await;
