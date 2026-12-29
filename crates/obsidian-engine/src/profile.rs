@@ -211,6 +211,13 @@ impl ProfileManager {
         self.profiles.get(id)
     }
 
+    /// Register a profile in the in-memory store without persisting it. Used by
+    /// `Engine::apply_profile` so runtime resolution can find the applied
+    /// profile's direct proxies. Persistence is handled by `activate`.
+    pub fn register_profile(&mut self, p: Profile) {
+        self.profiles.insert(p.id.clone(), p);
+    }
+
     pub fn get_mut(&mut self, id: &str) -> Option<&mut Profile> {
         self.profiles.get_mut(id)
     }

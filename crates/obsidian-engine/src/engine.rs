@@ -259,8 +259,8 @@ impl Engine {
         // must make it active even when callers bypass the ProfileUse flow.
         {
             let mut pm = self.profile_manager.lock().unwrap();
-            if !pm.profiles.contains_key(&p.id) {
-                pm.profiles.insert(p.id.clone(), p.clone());
+            if pm.get(&p.id).is_none() {
+                pm.register_profile(p.clone());
             }
             let _ = pm.activate(&p.id);
         }
