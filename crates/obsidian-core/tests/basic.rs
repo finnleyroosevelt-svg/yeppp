@@ -595,7 +595,7 @@ fn packaging_layout_agrees_with_runtime_assets() {
 
     let workflow = read(".github/workflows/build.yml");
     for needle in [
-        "git archive --format=tar.gz",
+        "tar --sort=name",
         "obsidian-${PRODUCT_VERSION}.tar.gz",
         "rpmbuild --define \"_topdir $TOP\" -ba",
         "rpmbuild --define \"_topdir $TOP2\" --define \"obsidian_release 2\"",
@@ -603,8 +603,8 @@ fn packaging_layout_agrees_with_runtime_assets() {
         "rpm -Uvh",
         "rpm -e obsidian",
         "sha256sum -- *.rpm > SHA256SUMS",
-        "obsidian-linux-fedora-${{ matrix.fedora }}-rpms",
-        "fedora: [\"44\", \"45\"]",
+        "Enforce required test results",
+        "WORKSPACE_TESTS_EXIT",
     ] {
         assert!(workflow.contains(needle), "workflow missing {}", needle);
     }
