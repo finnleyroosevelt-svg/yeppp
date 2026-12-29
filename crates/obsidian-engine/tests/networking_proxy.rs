@@ -151,6 +151,31 @@ async fn shadowsocks_ipv6_and_domain_targets() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shadowsocks_domain_tcp_focus() {
+    let server = spawn_ss_server("aes-256-gcm", "domain-tcp-password").await;
+    let def = ProxyDef {
+        name: "ssd".into(),
+        proxy_type: "ss".into(),
+        server: "127.0.0.1".into(),
+        port: server.addr.port(),
+        cipher: Some("aes-256-gcm".into()),
+        password: Some("domain-tcp-password".into()),
+        ..Default::default()
+    };
+    let connector = SsConnector { def };
+    tcp_roundtrip(
+        &connector,
+        "ss.example.test",
+        443,
+        b"ss-domain-tcp-payload",
+        "shadowsocks domain TCP focus",
+    )
+    .await;
+    assert!(server.target_seen("ss.example.test", 443));
+    TestServer::wait_idle(&server.active, "shadowsocks domain TCP focus").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn vless_real_tcp_and_udp() {
     let server = spawn_vless_server(VLESS_UUID).await;
     let def = ProxyDef {
