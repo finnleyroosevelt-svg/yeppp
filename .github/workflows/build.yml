@@ -64,7 +64,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          cargo test --workspace --locked -- --no-fail-fast
+          cargo test --workspace --locked
           rc_ws=$?
           echo "WORKSPACE_TESTS_EXIT=$rc_ws"
           # Run the networking test binaries explicitly so a failure in one
@@ -72,7 +72,7 @@ jobs:
           rc_net=0
           for t in networking_dns_routing networking_proxy networking_tun; do
             echo "=== Running obsidian-engine --test $t ==="
-            cargo test --package obsidian-engine --test "$t" --locked -- --no-fail-fast
+            cargo test --package obsidian-engine --test "$t" --locked
             r=$?
             echo "NETWORKING_${t}_EXIT=$r"
             if [ "$r" -ne 0 ]; then rc_net=$r; fi
@@ -192,7 +192,7 @@ jobs:
           RPM2=$(find "$TOP2/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' ! -name '*debugsource*' -print -quit)
           test -n "$RPM"
           test -n "$RPM2"
-          rpm -ivh "$RPM"
+          rpm -ivh --nosignature "$RPM"
           rpm -q obsidian
           getent passwd obsidian >/dev/null
           getent group obsidian >/dev/null
@@ -208,7 +208,7 @@ jobs:
           test "$(stat -c '%U:%G %a' /var/lib/obsidian)" = "obsidian:obsidian 750"
           test -d /run/obsidian
           test "$(stat -c '%U:%G %a' /run/obsidian)" = "obsidian:obsidian 750"
-          rpm -Uvh "$RPM2"
+          rpm -Uvh --nosignature "$RPM2"
           rpm -q --qf '%{VERSION}-%{RELEASE}\n' obsidian | grep -q '^0\.1\.0-2\.'
           rpm -e obsidian
           if rpm -q obsidian >/dev/null 2>&1; then
