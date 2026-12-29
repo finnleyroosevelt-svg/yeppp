@@ -837,14 +837,19 @@ pub struct DnsServer {
 }
 
 pub async fn bind(listen: SocketAddr) -> Result<DnsServer, String> {
-    let udp = TokioUdpSocket::bind(listen)
-        .await
-        .map_err(|e| format!("dns udp bind {}: {}", listen, e))?;
+    // Bind TCP first so an ephemeral port (port 0) is allocated once and the
+    // UDP socket is bound to the same address/port for UDP and TCP clients.
     let tcp = TcpListener::bind(listen)
         .await
         .map_err(|e| format!("dns tcp bind {}: {}", listen, e))?;
+    let actual = tcp
+        .local_addr()
+        .map_err(|e| format!("dns tcp local_addr {}: {}", listen, e))?;
+    let udp = TokioUdpSocket::bind(actual)
+        .await
+        .map_err(|e| format!("dns udp bind {}: {}", actual, e))?;
     Ok(DnsServer {
-        listen,
+        listen: actual,
         udp: Arc::new(udp),
         tcp,
     })

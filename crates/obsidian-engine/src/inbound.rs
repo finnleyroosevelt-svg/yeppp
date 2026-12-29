@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ListenerKind {
@@ -82,36 +82,43 @@ pub fn spawn_listeners(engine: Arc<Engine>, bound: Vec<BoundListener>) -> Vec<Jo
     for BoundListener { listener, kind } in bound {
         let engine_cl = engine.clone();
         let h = tokio::spawn(async move {
+            // Track connection tasks in a JoinSet so aborting the listener on
+            // profile stop/shutdown also aborts all live inbound connections.
+            let mut conns: JoinSet<()> = JoinSet::new();
             loop {
-                match listener.accept().await {
-                    Ok((stream, peer)) => {
-                        let engine = engine_cl.clone();
-                        tokio::spawn(async move {
-                            let local = stream.local_addr().ok();
-                            let src = tokio::task::spawn_blocking(move || {
-                                identify_local_process(peer, local)
-                            })
-                            .await
-                            .unwrap_or_else(|_| unknown_process(Some(peer), local));
-                            let res = match kind {
-                                ListenerKind::Mixed => {
-                                    handle_mixed(stream, engine.clone(), src).await
-                                }
-                                ListenerKind::Http => {
-                                    handle_http(stream, engine.clone(), src).await
-                                }
-                                ListenerKind::Socks => {
-                                    handle_socks5(stream, engine.clone(), src).await
-                                }
-                            };
-                            if let Err(e) = res {
-                                tracing::debug!("inbound connection error: {}", e);
+                tokio::select! {
+                    Some(_) = conns.join_next(), if !conns.is_empty() => {}
+                    res = listener.accept() => {
+                        match res {
+                            Ok((stream, peer)) => {
+                                let engine = engine_cl.clone();
+                                conns.spawn(async move {
+                                    let local = stream.local_addr().ok();
+                                    let src = tokio::task::spawn_blocking(move || {
+                                        identify_local_process(peer, local)
+                                    })
+                                    .await
+                                    .unwrap_or_else(|_| unknown_process(Some(peer), local));
+                                    let res = match kind {
+                                        ListenerKind::Mixed => {
+                                            handle_mixed(stream, engine.clone(), src).await
+                                        }
+                                        ListenerKind::Http => {
+                                            handle_http(stream, engine.clone(), src).await
+                                        }
+                                        ListenerKind::Socks => {
+                                            handle_socks5(stream, engine.clone(), src).await
+                                        }
+                                    };
+                                    if let Err(e) = res {
+                                        tracing::debug!("inbound connection error: {}", e);
+                                    }
+                                });
                             }
-                        });
-                    }
-                    Err(_) => {
-                        tokio::time::sleep(Duration::from_millis(50)).await;
-                        continue;
+                            Err(_) => {
+                                tokio::time::sleep(Duration::from_millis(50)).await;
+                            }
+                        }
                     }
                 }
             }

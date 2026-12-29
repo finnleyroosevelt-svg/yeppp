@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-/// Top-level Clash/Mihomo-compatible profile configuration.
+/// Top-level Clash-compatible profile configuration.
 ///
 /// Unknown fields are rejected (deny_unknown_fields) so that no directive that
 /// changes routing, DNS, proxy, security or connection behavior is ignored.
@@ -266,6 +266,13 @@ pub fn normalize(cfg: &mut ProfileConfig) -> Result<(), String> {
                 .into(),
         );
     }
+    if cfg.allow_lan {
+        return Err(
+            "unsupported directive: allow-lan (local inbound authorization requires a local process identity; use TUN forwarding for other hosts)"
+                .into(),
+        );
+    }
+    let mut seen_listener_ports: BTreeMap<u16, &str> = BTreeMap::new();
     for (label, port) in [
         ("mixed-port", cfg.mixed_port),
         ("port", cfg.port),
@@ -276,6 +283,12 @@ pub fn normalize(cfg: &mut ProfileConfig) -> Result<(), String> {
                 return Err(format!(
                     "unsupported {} {}: engine is unprivileged; use a port >= 1024",
                     label, p
+                ));
+            }
+            if let Some(previous) = seen_listener_ports.insert(p, label) {
+                return Err(format!(
+                    "conflicting listener ports: {} and {} both use port {}",
+                    previous, label, p
                 ));
             }
         }

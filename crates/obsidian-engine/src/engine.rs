@@ -1483,9 +1483,15 @@ impl Engine {
                 EngineResponse::Ok
             }
             EngineRequest::DnsTest { domain } => {
-                let mut dns = self.dns.lock().unwrap();
-                match dns.resolve(&domain) {
-                    Ok(ips) => EngineResponse::DnsTest(format!(
+                let dns = self.dns.clone();
+                let queried = domain.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    let mut guard = dns.lock().unwrap();
+                    guard.resolve(&queried)
+                })
+                .await;
+                match result {
+                    Ok(Ok(ips)) => EngineResponse::DnsTest(format!(
                         "{} -> {}",
                         domain,
                         ips.iter()
@@ -1493,9 +1499,13 @@ impl Engine {
                             .collect::<Vec<_>>()
                             .join(", ")
                     )),
-                    Err(e) => EngineResponse::Error {
+                    Ok(Err(e)) => EngineResponse::Error {
                         code: "DNS".into(),
                         message: e,
+                    },
+                    Err(e) => EngineResponse::Error {
+                        code: "DNS".into(),
+                        message: format!("dns task failed: {}", e),
                     },
                 }
             }
