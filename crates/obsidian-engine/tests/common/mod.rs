@@ -4,10 +4,10 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes128Gcm, Aes256Gcm};
 use chacha20poly1305::{ChaCha20Poly1305, XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
-use md5::{Digest as Md5Digest, Md5};
+use md5::Md5;
 use rand::RngCore;
 use sha1::Sha1;
-use sha2::{Digest as Sha2Digest, Sha256};
+use sha2::Sha256;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -59,7 +59,7 @@ impl Drop for TestServer {
 }
 
 fn new_state(
-    addr: SocketAddr,
+    _addr: SocketAddr,
 ) -> (
     Arc<Mutex<Vec<(String, u16)>>>,
     Arc<AtomicUsize>,
@@ -622,6 +622,7 @@ pub async fn spawn_vless_server(uuid: &str) -> TestServer {
     let (targets, accepted, active, datagrams) = new_state(addr);
     let acc = accepted.clone();
     let act = active.clone();
+    let targets_task = targets.clone();
     let handle = tokio::spawn(async move {
         loop {
             let Ok((stream, _)) = listener.accept().await else {
@@ -630,7 +631,7 @@ pub async fn spawn_vless_server(uuid: &str) -> TestServer {
             acc.fetch_add(1, Ordering::SeqCst);
             act.fetch_add(1, Ordering::SeqCst);
             let guard = ActiveGuard(act.clone());
-            let targets_cl = targets.clone();
+            let targets_cl = targets_task.clone();
             tokio::spawn(async move {
                 let _guard = guard;
                 vless_handle(stream, uuid_bytes, targets_cl).await;
@@ -997,6 +998,7 @@ pub async fn spawn_vmess_server(uuid: &str) -> TestServer {
     let (targets, accepted, active, datagrams) = new_state(addr);
     let acc = accepted.clone();
     let act = active.clone();
+    let targets_task = targets.clone();
     let handle = tokio::spawn(async move {
         loop {
             let Ok((stream, _)) = listener.accept().await else {
@@ -1005,7 +1007,7 @@ pub async fn spawn_vmess_server(uuid: &str) -> TestServer {
             acc.fetch_add(1, Ordering::SeqCst);
             act.fetch_add(1, Ordering::SeqCst);
             let guard = ActiveGuard(act.clone());
-            let targets_cl = targets.clone();
+            let targets_cl = targets_task.clone();
             tokio::spawn(async move {
                 let _guard = guard;
                 vmess_handle(stream, uuid_bytes, targets_cl).await;

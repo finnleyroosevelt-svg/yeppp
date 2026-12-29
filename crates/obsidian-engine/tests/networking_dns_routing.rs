@@ -83,7 +83,7 @@ async fn dns_configured_upstream_udp_tcp_cache_and_no_system_resolver_leak() {
     .await;
     let addr = mock.addr;
 
-    let resolver = DnsResolver::new(DnsConfig {
+    let mut resolver = DnsResolver::new(DnsConfig {
         nameserver: vec![addr.to_string()],
         ..Default::default()
     });
@@ -111,7 +111,7 @@ async fn dns_configured_upstream_udp_tcp_cache_and_no_system_resolver_leak() {
     }
     drop(resolver);
 
-    let resolver = DnsResolver::new(DnsConfig {
+    let mut resolver = DnsResolver::new(DnsConfig {
         nameserver: vec![format!("tcp://{}", addr)],
         ..Default::default()
     });
@@ -130,7 +130,7 @@ async fn dns_configured_upstream_udp_tcp_cache_and_no_system_resolver_leak() {
         let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         sock.local_addr().unwrap().port()
     };
-    let resolver = DnsResolver::new(DnsConfig {
+    let mut resolver = DnsResolver::new(DnsConfig {
         nameserver: vec![format!("udp://127.0.0.1:{}", dead_port)],
         fallback: vec![format!("tcp://{}", addr)],
         ..Default::default()
@@ -138,7 +138,7 @@ async fn dns_configured_upstream_udp_tcp_cache_and_no_system_resolver_leak() {
     let result = run_blocking(move || resolver.resolve_real("leak-check.invalid")).await;
     assert_eq!(result.unwrap(), vec![IpAddr::V4(leak)]);
 
-    let resolver = DnsResolver::new(DnsConfig {
+    let mut resolver = DnsResolver::new(DnsConfig {
         nameserver: vec![addr.to_string()],
         ipv6: true,
         ..Default::default()
@@ -146,7 +146,7 @@ async fn dns_configured_upstream_udp_tcp_cache_and_no_system_resolver_leak() {
     let result = run_blocking(move || resolver.resolve_real("v6.test")).await;
     assert_eq!(result.unwrap(), vec![IpAddr::V6(v6)]);
 
-    let resolver = DnsResolver::new(DnsConfig::default());
+    let mut resolver = DnsResolver::new(DnsConfig::default());
     let result = run_blocking(move || resolver.resolve_real("leak-check.invalid")).await;
     assert!(
         result.unwrap_err().contains("no nameservers configured"),
