@@ -88,13 +88,13 @@ async fn dns_configured_upstream_udp_tcp_cache_and_no_system_resolver_leak() {
         nameserver: vec![addr.to_string()],
         ..Default::default()
     });
-    let (resolver, first) = run_blocking(move || {
+    let (mut resolver, first) = run_blocking(move || {
         let r = resolver.resolve_real("REAL.TEST.");
         (resolver, r)
     })
     .await;
     assert_eq!(first.unwrap(), vec![IpAddr::V4(v4)]);
-    let (resolver, second) = run_blocking(move || {
+    let (mut resolver, second) = run_blocking(move || {
         let r = resolver.resolve_real("real.test");
         (resolver, r)
     })
