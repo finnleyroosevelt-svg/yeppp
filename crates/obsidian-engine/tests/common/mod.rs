@@ -344,6 +344,7 @@ async fn ss_handle_tcp(
     master: Vec<u8>,
     targets: Arc<Mutex<Vec<(String, u16)>>>,
 ) {
+    eprintln!("SS-HANDLER: start");
     let salt_size = kind.salt_size();
     let nonce_size = kind.nonce_size();
     let mut salt = vec![0u8; salt_size];
@@ -355,6 +356,7 @@ async fn ss_handle_tcp(
     let mut nonce = vec![0u8; nonce_size];
     let mut len_ct = [0u8; 18];
     if stream.read_exact(&mut len_ct).await.is_err() {
+        eprintln!("SS-HANDLER: len_ct read failed");
         return;
     }
     let Ok(len_plain) = ss_open(kind, &subkey, &nonce, &len_ct) else {
@@ -362,12 +364,14 @@ async fn ss_handle_tcp(
         return;
     };
     if len_plain.len() != 2 {
+        eprintln!("SS-HANDLER: bad len_plain len={}", len_plain.len());
         return;
     }
     let plen = u16::from_be_bytes([len_plain[0], len_plain[1]]) as usize;
     ss_incr_nonce(&mut nonce);
     let mut payload_ct = vec![0u8; plen + 16];
     if stream.read_exact(&mut payload_ct).await.is_err() {
+        eprintln!("SS-HANDLER: payload_ct read failed");
         return;
     }
     let Ok(payload) = ss_open(kind, &subkey, &nonce, &payload_ct) else {
@@ -386,16 +390,20 @@ async fn ss_handle_tcp(
     rand::thread_rng().fill_bytes(&mut resp_salt);
     let resp_key = ss_subkey(&master, &resp_salt, kind.key_size());
     if stream.write_all(&resp_salt).await.is_err() {
+        eprintln!("SS-HANDLER: write resp_salt failed");
         return;
     }
+    eprintln!("SS-HANDLER: resp_salt written, initial_len={}", initial.len());
     let mut resp_nonce = vec![0u8; nonce_size];
     if !initial.is_empty()
         && ss_write_frame(&mut stream, kind, &resp_key, &mut resp_nonce, &initial)
             .await
             .is_err()
     {
+        eprintln!("SS-HANDLER: initial write failed");
         return;
     }
+    eprintln!("SS-HANDLER: entering loop");
     loop {
         let mut lct = [0u8; 18];
         if stream.read_exact(&mut lct).await.is_err() {
@@ -421,9 +429,11 @@ async fn ss_handle_tcp(
             .await
             .is_err()
         {
+            eprintln!("SS-HANDLER: write_frame failed in loop");
             break;
         }
     }
+    eprintln!("SS-HANDLER: loop ended");
 }
 
 async fn ss_handle_udp(
