@@ -137,7 +137,19 @@ async fn shadowsocks_connector_rejects_connection_refused() {
     };
     let c = SsConnector { def };
     assert!(c.connect_tcp("127.0.0.1", 9).await.is_err());
-    assert!(c.connect_udp("127.0.0.1", 9).await.is_err());
+    // UDP connect is connectionless and succeeds locally; the closed server port
+    // must surface as an error on the first send or receive.
+    let mut tunnel = c
+        .connect_udp("127.0.0.1", 9)
+        .await
+        .expect("UDP connect must not require a handshake");
+    if tunnel.send(b"probe").await.is_ok() {
+        let err = tokio::time::timeout(std::time::Duration::from_secs(2), tunnel.recv())
+            .await
+            .expect("shadowsocks UDP receive timed out")
+            .unwrap_err();
+        assert!(!err.is_empty());
+    }
 }
 
 #[tokio::test]
