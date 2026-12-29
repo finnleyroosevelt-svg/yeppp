@@ -1,3 +1,4 @@
+#![allow(unused_imports, clippy::all)]
 mod common;
 
 use common::{

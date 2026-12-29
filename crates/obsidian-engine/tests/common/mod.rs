@@ -1,3 +1,4 @@
+#![allow(unused_imports, clippy::all)]
 #![allow(dead_code)]
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
