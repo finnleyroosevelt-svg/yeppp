@@ -39,7 +39,7 @@ fn create_tun_fd() -> Result<RawFd, String> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn tun_device_lifecycle() {
+async fn tun_device_lifecycle_only_not_forwarding() {
     if !tun_available() {
         println!("NETWORKING_MATRIX_BLOCKED: TUN /dev/net/tun is not available on this runner");
         return;
@@ -94,7 +94,7 @@ async fn tun_device_lifecycle() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     let _ = tx.send(true);
     match tokio::time::timeout(Duration::from_secs(5), handle).await {
-        Ok(Ok(Ok(()))) => println!("TUN lifecycle: PASS"),
+        Ok(Ok(Ok(()))) => println!("TUN LIFECYCLE ONLY: PASS (packet forwarding not validated by this test)"),
         Ok(Ok(Err(e))) => println!("TUN run_tun returned error: {}", e),
         Ok(Err(e)) => println!("TUN task panicked: {}", e),
         Err(_) => println!("TUN shutdown timed out"),

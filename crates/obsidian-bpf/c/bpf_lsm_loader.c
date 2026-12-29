@@ -36,7 +36,7 @@ static void on_sig(int s){ (void)s; keep_running = 0; }
 
 static int ensure_dir(const char *p, mode_t m){ if (mkdir(p, m) == 0) return 0; if (errno == EEXIST) return 0; return -1; }
 static int ensure_pin_dir(void){
-    char parent[512];
+    char parent[1024];
     snprintf(parent, sizeof(parent), "%s", PIN_DIR);
     char *slash = strrchr(parent, '/');
     if (slash) *slash = '\0';

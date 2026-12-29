@@ -65,7 +65,10 @@ jobs:
         run: |
           set +e
           cargo test --workspace --locked
-          echo "WORKSPACE_TESTS_EXIT=$?"
+          rc=$?
+          echo "WORKSPACE_TESTS_EXIT=$rc"
+          echo "$rc" > /tmp/workspace-tests.exit
+          exit 0
 
       - name: BPF object and SELinux policy build
         run: |
@@ -111,7 +114,8 @@ jobs:
           TOP="$RPMBUILD_TOPDIR"
           rm -rf "$TOP"
           mkdir -p "$TOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          tar --exclude='./.git' --exclude='./target' --exclude='./.worktrees' \
+          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+            --exclude='./.git' --exclude='./target' --exclude='./.worktrees' \
             --transform "s,^\\.,obsidian-${PRODUCT_VERSION}," \
             -czf "$TOP/SOURCES/obsidian-${PRODUCT_VERSION}.tar.gz" .
           test -s "$TOP/SOURCES/obsidian-${PRODUCT_VERSION}.tar.gz"
@@ -216,3 +220,18 @@ jobs:
             sha256sum -- *.rpm > SHA256SUMS
             cat SHA256SUMS
           )
+
+      - name: Enforce required test results
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -f /tmp/workspace-tests.exit ]; then
+            rc=$(cat /tmp/workspace-tests.exit)
+            if [ "$rc" != "0" ]; then
+              echo "REQUIRED TESTS FAILED (exit $rc)" >&2
+              exit 1
+            fi
+          else
+            echo "Workspace test result missing" >&2
+            exit 1
+          fi
