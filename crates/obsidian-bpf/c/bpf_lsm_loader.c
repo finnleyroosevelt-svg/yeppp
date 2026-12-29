@@ -47,7 +47,12 @@ static int ensure_pin_dir(void){
 static int ensure_cgroup(void){ ensure_dir(CGROUP_PATH, 0755); return 0; }
 
 static int open_pinned_map(const char *name){
-    char path[256]; snprintf(path, sizeof(path), "%s/%s", PIN_DIR, name);
+    char path[1024];
+    int n = snprintf(path, sizeof(path), "%s/%s", PIN_DIR, name);
+    if (n < 0 || (size_t)n >= sizeof(path)) {
+        fprintf(stderr, "path truncated in open_pinned_map\n");
+        return -1;
+    }
     return bpf_obj_get(path);
 }
 
@@ -65,6 +70,7 @@ static int handle_event(void *ctx, void *data, size_t size){
 static struct bpf_object *obj = NULL;
 
 static int do_load(int reopen){
+    (void)reopen;
     struct bpf_program *prog;
     struct bpf_link *link = NULL;
     struct bpf_link *links[16];
@@ -83,8 +89,12 @@ static int do_load(int reopen){
     struct bpf_map *m;
     bpf_object__for_each_map(m, obj) {
         const char *name = bpf_map__name(m);
-        char pinpath[256];
-        snprintf(pinpath, sizeof(pinpath), "%s/%s", PIN_DIR, name);
+        char pinpath[1024];
+        int pn = snprintf(pinpath, sizeof(pinpath), "%s/%s", PIN_DIR, name);
+        if (pn < 0 || (size_t)pn >= sizeof(pinpath)) {
+            fprintf(stderr, "path truncated in map pin\n");
+            return -1;
+        }
         bpf_map__pin(m, pinpath);
     }
 
@@ -108,8 +118,15 @@ static int do_load(int reopen){
                 bpf_link__destroy(links[i]);
             return -1;
         }
-        char linkpath[256];
-        snprintf(linkpath, sizeof(linkpath), "%s/link_%s", PIN_DIR, name);
+        char linkpath[1024];
+        int ln = snprintf(linkpath, sizeof(linkpath), "%s/link_%s", PIN_DIR, name);
+        if (ln < 0 || (size_t)ln >= sizeof(linkpath)) {
+            fprintf(stderr, "path truncated in link pin\n");
+            bpf_link__destroy(link);
+            for (int i = 0; i < nlinks; i++)
+                bpf_link__destroy(links[i]);
+            return -1;
+        }
         if (bpf_link__pin(link, linkpath)) {
             fprintf(stderr, "pin link %s failed\n", name);
             bpf_link__destroy(link);

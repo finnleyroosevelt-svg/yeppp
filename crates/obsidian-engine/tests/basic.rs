@@ -713,7 +713,7 @@ fn dns_fake_ip_allocation_reverse_and_filter() {
     let fake_ips = parse_a_answers(&resp);
     assert_eq!(fake_ips.len(), 1);
     let fake_ip = IpAddr::V4(fake_ips[0]);
-    assert!(fake_ips[0].octets()[0..2] == [198, 18]);
+    assert!(fake_ips[0].octets()[0] == 198 && fake_ips[0].octets()[1] == 18);
     assert_eq!(
         resolver.reverse_fake_ip(fake_ip).as_deref(),
         Some("fake.example")
