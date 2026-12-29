@@ -988,7 +988,7 @@ impl DaemonCore {
                 }
             }
             IpcRequest::ProxyGroupList => match self.engine.group_list() {
-                Ok(v) => IpcResponse::MihomoProxyGroups(v),
+                Ok(v) => IpcResponse::ProxyGroups(v),
                 Err(e) => IpcResponse::Error {
                     code: "ENGINE".into(),
                     message: e.to_string(),
@@ -1014,7 +1014,7 @@ impl DaemonCore {
                 },
             },
             IpcRequest::ProviderList => match self.engine.provider_list() {
-                Ok(v) => IpcResponse::MihomoProviders(v),
+                Ok(v) => IpcResponse::ProviderList(v),
                 Err(e) => IpcResponse::Error {
                     code: "ENGINE".into(),
                     message: e.to_string(),
@@ -1033,14 +1033,14 @@ impl DaemonCore {
                 }
             }
             IpcRequest::DnsStatus => match self.engine.dns_status() {
-                Ok(d) => IpcResponse::MihomoDns(d),
+                Ok(d) => IpcResponse::DnsStatus(d),
                 Err(e) => IpcResponse::Error {
                     code: "ENGINE".into(),
                     message: e.to_string(),
                 },
             },
             IpcRequest::TunStatus => match self.engine.tun_status() {
-                Ok(t) => IpcResponse::MihomoTun(t),
+                Ok(t) => IpcResponse::TunStatus(t),
                 Err(e) => IpcResponse::Error {
                     code: "ENGINE".into(),
                     message: e.to_string(),

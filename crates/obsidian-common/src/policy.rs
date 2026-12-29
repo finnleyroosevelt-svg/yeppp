@@ -244,10 +244,10 @@ pub enum IpcResponse {
     Config(String),
     Logs(Vec<String>),
     Recovery(RecoveryInfo),
-    MihomoProxyGroups(Vec<ProxyGroupInfo>),
-    MihomoProviders(Vec<ProviderInfo>),
-    MihomoDns(DnsInfo),
-    MihomoTun(TunInfo),
+    ProxyGroups(Vec<ProxyGroupInfo>),
+    ProviderList(Vec<ProviderInfo>),
+    DnsStatus(DnsInfo),
+    TunStatus(TunInfo),
     // --- Obsidian native network engine ---
     NetworkStatus(NetworkStatusInfo),
     ProfileList(Vec<ProfileInfo>),
@@ -301,15 +301,6 @@ pub struct DiagnosticsInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MihomoStatus {
-    pub running: bool,
-    pub pid: Option<u32>,
-    pub version: Option<String>,
-    pub restarts: u32,
-    pub last_error: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FirewallStatusInfo {
     pub backend: String,
     pub tables: Vec<String>,
@@ -348,16 +339,6 @@ pub struct RecoveryInfo {
     pub bpf_attached: bool,
     pub firewall_reconciled: bool,
     pub last_error: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MihomoHealthInfo {
-    pub running: bool,
-    pub pid: Option<u32>,
-    pub version: Option<String>,
-    pub restarts: u32,
-    pub last_error: Option<String>,
-    pub external_controller_reachable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

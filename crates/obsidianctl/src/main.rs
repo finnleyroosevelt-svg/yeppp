@@ -911,7 +911,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                     println!("{}", serde_json::to_string_pretty(&resp)?);
                     return Ok(());
                 }
-                if let IpcResponse::MihomoProviders(ps) = resp {
+                if let IpcResponse::ProviderList(ps) = resp {
                     for p in ps {
                         println!(
                             "{} type={} vehicle={} updated={:?}",
@@ -933,7 +933,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 println!("{}", serde_json::to_string_pretty(&resp)?);
                 return Ok(());
             }
-            if let IpcResponse::MihomoDns(d) = resp {
+            if let IpcResponse::DnsStatus(d) = resp {
                 println!("enable: {}", d.enable);
                 println!("listen: {:?}", d.listen);
                 println!("enhanced: {:?}", d.enhanced_mode);
@@ -948,7 +948,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 println!("{}", serde_json::to_string_pretty(&resp)?);
                 return Ok(());
             }
-            if let IpcResponse::MihomoTun(t) = resp {
+            if let IpcResponse::TunStatus(t) = resp {
                 println!("enable: {}", t.enable);
                 println!("stack: {:?}", t.stack);
                 println!("auto-route: {}", t.auto_route);
@@ -1168,7 +1168,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 let resp = send_request(&cli.socket, &IpcRequest::ProxyGroupList)?;
                 if cli.json {
                     println!("{}", serde_json::to_string_pretty(&resp)?);
-                } else if let IpcResponse::MihomoProxyGroups(gs) = resp {
+                } else if let IpcResponse::ProxyGroups(gs) = resp {
                     for g in gs {
                         println!("{} ({}) now={:?}", g.name, g.group_type, g.now);
                     }
