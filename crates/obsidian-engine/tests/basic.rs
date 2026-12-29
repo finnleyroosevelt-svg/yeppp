@@ -114,7 +114,7 @@ proxies:
 "#;
     let mut cfg = parse_yaml(yaml).unwrap();
     let err = normalize(&mut cfg).unwrap_err();
-    assert!(err.contains("duplicate proxy name p1"));
+    assert!(err.contains("duplicate proxy name: p1"));
 }
 
 #[test]
@@ -656,8 +656,8 @@ fn spawn_dns_upstream(
                 resp.extend_from_slice(&4u16.to_be_bytes());
                 resp.extend_from_slice(&answer.octets());
             }
-            let _ = sock.send_to(&resp, peer);
             q_clone.fetch_add(1, Ordering::SeqCst);
+            let _ = sock.send_to(&resp, peer);
         }
     });
     (addr, queries, stop, handle)

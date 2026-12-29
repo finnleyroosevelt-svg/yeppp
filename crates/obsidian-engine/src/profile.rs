@@ -142,6 +142,13 @@ impl ProfileManager {
         self.base_dir.join(format!("{}.json", id))
     }
 
+    fn ensure_usable(&self) -> Result<(), String> {
+        if let Some(err) = &self.load_error {
+            return Err(format!("profile store failed to load: {}", err));
+        }
+        Ok(())
+    }
+
     pub fn load_from_disk(&mut self) -> Result<(), String> {
         let entries = fs::read_dir(&self.base_dir)
             .map_err(|err| format!("profiles directory {}: {}", self.base_dir.display(), err))?;
@@ -179,6 +186,7 @@ impl ProfileManager {
     }
 
     pub fn import(&mut self, name: &str, yaml: &str, source: &str) -> Result<Profile, String> {
+        self.ensure_usable()?;
         let prof = Profile::from_yaml(name, yaml, source)?;
         self.save_profile(&prof)?;
         self.profiles.insert(prof.id.clone(), prof.clone());
@@ -191,6 +199,7 @@ impl ProfileManager {
         yaml: &str,
         url: &str,
     ) -> Result<Profile, String> {
+        self.ensure_usable()?;
         let mut prof = Profile::from_yaml(name, yaml, "subscription")?;
         prof.subscription_url = Some(url.to_string());
         self.save_profile(&prof)?;
@@ -207,6 +216,7 @@ impl ProfileManager {
     }
 
     pub fn delete(&mut self, id: &str) -> Result<(), String> {
+        self.ensure_usable()?;
         if !self.profiles.contains_key(id) {
             return Err(format!("profile {} not found", id));
         }
@@ -222,6 +232,7 @@ impl ProfileManager {
     }
 
     pub fn activate(&mut self, id: &str) -> Result<(), String> {
+        self.ensure_usable()?;
         if !self.profiles.contains_key(id) {
             return Err(format!("profile {} not found", id));
         }
@@ -276,6 +287,7 @@ impl ProfileManager {
     }
 
     pub fn duplicate(&mut self, id: &str, new_name: &str) -> Result<Profile, String> {
+        self.ensure_usable()?;
         let src = self.profiles.get(id).ok_or("not found")?.clone();
         let mut prof = src;
         prof.id = Uuid::new_v4().to_string();
@@ -287,6 +299,7 @@ impl ProfileManager {
     }
 
     pub fn rename(&mut self, id: &str, new_name: &str) -> Result<(), String> {
+        self.ensure_usable()?;
         let p = self.profiles.get_mut(id).ok_or("not found")?;
         p.name = new_name.to_string();
         let cloned = p.clone();
@@ -310,6 +323,7 @@ impl ProfileManager {
     /// profile is only replaced after a successful atomic write; on any error
     /// the previous profile and previous YAML remain unchanged.
     pub fn update_from_yaml(&mut self, id: &str, yaml: &str) -> Result<(), String> {
+        self.ensure_usable()?;
         let mut cfg = parse_yaml(yaml)?;
         normalize(&mut cfg)?;
         let p = self.profiles.get(id).ok_or("not found")?;
