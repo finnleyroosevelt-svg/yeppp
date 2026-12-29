@@ -247,7 +247,9 @@ async fn stage_b_unauthorized_access() {
         std::process::exit(rc);
     } else {
         let mut status: libc::c_int = 0;
-        unsafe { libc::waitpid(pid, &mut status, 0); }
+        unsafe {
+            libc::waitpid(pid, &mut status, 0);
+        }
         assert_ne!(status, 0, "unauthorized access succeeded");
     }
     sup.stop().unwrap();
