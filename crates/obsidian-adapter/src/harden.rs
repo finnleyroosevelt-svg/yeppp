@@ -8,7 +8,7 @@ pub fn harden_current_process(parent_pid: u32) -> io::Result<()> {
             return Err(io::Error::last_os_error());
         }
         if libc::getppid() as u32 != parent_pid {
-            return Err(io::Error::new(io::ErrorKind::Other, "parent gone"));
+            return Err(io::Error::other("parent gone"));
         }
         if libc::prctl(4, 0, 0, 0, 0) != 0 {
             return Err(io::Error::last_os_error());
@@ -60,10 +60,10 @@ pub fn harden_current_process(parent_pid: u32) -> io::Result<()> {
             .iter()
             .any(|d| d.effective != 0 || d.permitted != 0 || d.inheritable != 0)
         {
-            return Err(io::Error::new(io::ErrorKind::Other, "caps remain"));
+            return Err(io::Error::other("caps remain"));
         }
         if libc::geteuid() == 0 {
-            return Err(io::Error::new(io::ErrorKind::Other, "refusing root"));
+            return Err(io::Error::other("refusing root"));
         }
     }
     Ok(())

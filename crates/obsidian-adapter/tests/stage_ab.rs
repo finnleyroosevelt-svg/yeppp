@@ -231,23 +231,24 @@ async fn stage_b_unauthorized_access() {
     cfg.external_controller_unix = socket_path.to_string_lossy().to_string();
     sup.prepare_config(&cfg).unwrap();
     sup.start().expect("start");
-    // attempt connect as uid 1 (bin) should fail
+    // attempt connect as uid 1 (bin) should fail due to 0600/0700 perms
     let sock = socket_path.to_string_lossy().to_string();
-    let script = format!(
-        "import socket,sys\ns=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)\ntry:\n  s.connect({:?})\n  print('CONNECTED')\n  sys.exit(0)\nexcept Exception as e:\n  print('ERR',e)\n  sys.exit(1)\n",
-        sock
-    );
-    let out = Command::new("runuser")
-        .args(["-u", "bin", "--", "python3", "-c", &script])
-        .output();
-    // runuser may not exist; fallback: if command failed to spawn, skip assertion
-    if let Ok(o) = out {
-        // expect non-zero (permission denied) OR if runuser unavailable, o.status failure
-        assert!(
-            !o.status.success(),
-            "unauthorized access succeeded: {:?}",
-            o
-        );
+    let pid = unsafe { libc::fork() };
+    if pid == 0 {
+        unsafe {
+            libc::setgid(1);
+            libc::setuid(1);
+        }
+        use std::os::unix::net::UnixStream;
+        let rc = match UnixStream::connect(&sock) {
+            Ok(_) => 0,
+            Err(_) => 1,
+        };
+        std::process::exit(rc);
+    } else {
+        let mut status: libc::c_int = 0;
+        unsafe { libc::waitpid(pid, &mut status, 0); }
+        assert_ne!(status, 0, "unauthorized access succeeded");
     }
     sup.stop().unwrap();
 }

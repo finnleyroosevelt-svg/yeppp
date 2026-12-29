@@ -87,12 +87,10 @@ impl MihomoSupervisor {
         let p = std::path::Path::new(&self.runtime_dir);
         std::fs::create_dir_all(p)?;
         // set ownership to run user
+        use std::ffi::CString;
+        let cpath = CString::new(p.to_str().unwrap()).unwrap();
         unsafe {
-            libc::chown(
-                p.to_str().unwrap().as_ptr() as *const i8,
-                self.run_uid,
-                self.run_gid,
-            );
+            libc::chown(cpath.as_ptr(), self.run_uid, self.run_gid);
         }
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o700))?;

@@ -24,7 +24,7 @@ impl Default for MihomoConfig {
 
 #[derive(Serialize)]
 struct YamlCfg<'a> {
-    #[serde(rename = "external-controller")]
+    #[serde(rename = "external-controller", skip_serializing_if = "str::is_empty")]
     external_controller: &'a str,
     #[serde(rename = "external-controller-unix")]
     external_controller_unix: &'a str,
