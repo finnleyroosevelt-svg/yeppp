@@ -393,7 +393,10 @@ async fn ss_handle_tcp(
         eprintln!("SS-HANDLER: write resp_salt failed");
         return;
     }
-    eprintln!("SS-HANDLER: resp_salt written, initial_len={}", initial.len());
+    eprintln!(
+        "SS-HANDLER: resp_salt written, initial_len={}",
+        initial.len()
+    );
     let mut resp_nonce = vec![0u8; nonce_size];
     if !initial.is_empty()
         && ss_write_frame(&mut stream, kind, &resp_key, &mut resp_nonce, &initial)
