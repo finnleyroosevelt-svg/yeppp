@@ -1,6 +1,8 @@
+%{!?obsidian_release:%global obsidian_release 1}
+
 Name:           obsidian
 Version:        0.1.0
-Release:        1%{?dist}
+Release:        %{obsidian_release}%{?dist}
 Summary:        Obsidian Linux Core application firewall daemon, native networking engine and CLI
 License:        Proprietary
 URL:            https://github.com/augmented-meringue/Linux
@@ -43,7 +45,7 @@ networking engine to separate domains.
 %build
 # The BPF object is built by crates/obsidian-bpf/build.rs via clang/bpftool and
 # then linked into the daemon. obsidian-ebpf-common is a shared no_std crate.
-cargo build --release --workspace
+cargo build --release --workspace --locked
 make -f /usr/share/selinux/devel/Makefile -C packaging/selinux obsidian.pp
 
 %install
@@ -69,7 +71,7 @@ getent group obsidian >/dev/null || groupadd -r obsidian
 getent passwd obsidian >/dev/null || useradd -r -g obsidian -d /var/lib/obsidian -s /sbin/nologin obsidian
 
 %post
-systemd-tmpfiles --create /usr/lib/tmpfiles.d/obsidian.conf || :
+systemd-tmpfiles --create %{_tmpfilesdir}/obsidian.conf || :
 if [ -x /usr/sbin/semodule ]; then
   semodule -i /usr/share/selinux/packages/obsidian.pp || :
 fi
@@ -94,8 +96,12 @@ fi
 %{_bindir}/obsidian-engine
 %{_unitdir}/obsidian.service
 %{_tmpfilesdir}/obsidian.conf
+%dir %{_prefix}/lib/obsidian
 %{_prefix}/lib/obsidian/bpf_lsm_tracker.bpf.o
+%dir %{_sysconfdir}/obsidian
 %config(noreplace) %{_sysconfdir}/obsidian/obsidian.toml
+%dir %{_datadir}/obsidian
+%dir %{_datadir}/obsidian/selinux
 %{_datadir}/obsidian/selinux/obsidian.te
 %{_datadir}/obsidian/selinux/obsidian.fc
 %{_datadir}/selinux/packages/obsidian.pp

@@ -7,71 +7,13 @@ on:
     branches: [main, fedora-core-implementation, linux-core-release-candidate]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  PRODUCT_VERSION: "0.1.0"
+
 jobs:
-  build-fedora:
-    name: Build on Fedora ${{ matrix.fedora }}
-    runs-on: ubuntu-latest
-    container: fedora:${{ matrix.fedora }}
-    strategy:
-      fail-fast: false
-      matrix:
-        fedora: ['44', '45']
-    steps:
-      - name: Install dependencies
-        run: |
-          dnf install -y \
-            rust cargo rustfmt clippy clang llvm-devel bpftool gcc make \
-            libbpf-devel elfutils-libelf-devel pkgconfig openssl-devel \
-            rpm-build systemd nftables firewalld \
-            policycoreutils selinux-policy-devel \
-            git python3 2>&1 | tail -5
-
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Toolchain info
-        run: |
-          rustc --version
-          cargo --version
-          clang --version | head -1
-          nft --version
-
-      - name: Format check
-        run: cargo fmt --all -- --check
-
-      - name: Clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
-
-      - name: Build workspace (includes BPF object via obsidian-bpf build.rs)
-        run: cargo build --workspace --release
-
-      - name: Unit tests
-        run: cargo test --workspace
-
-      - name: Validate systemd units
-        run: |
-          systemd-analyze verify packaging/systemd/obsidian.service || true
-
-      - name: Build SELinux policy
-        run: make -f /usr/share/selinux/devel/Makefile -C packaging/selinux obsidian.pp
-
-      - name: Build RPM
-        run: |
-          mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          tar czf ~/rpmbuild/SOURCES/obsidian-0.1.0.tar.gz --transform 's,^,obsidian-0.1.0/,' --exclude='./target' --exclude='./.git' --exclude='./.worktrees' --exclude='*.bundle' --exclude='*.patch' --exclude='spike-enforcement-source.tar.gz' .
-          cp packaging/rpm/obsidian.spec ~/rpmbuild/SPECS/obsidian.spec
-          rpmbuild -ba ~/rpmbuild/SPECS/obsidian.spec 2>&1 | tail -40
-
-      - name: Upload RPM artifacts
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: rpm-fedora-${{ matrix.fedora }}
-          path: |
-            ~/rpmbuild/RPMS/**/*.rpm
-            ~/rpmbuild/SRPMS/**/*.rpm
-          if-no-files-found: ignore
-
   linux:
     name: Linux Fedora ${{ matrix.fedora }} build, package, and tests
     runs-on: ubuntu-latest
@@ -82,6 +24,9 @@ jobs:
         fedora: ["44", "45"]
     container:
       image: fedora:${{ matrix.fedora }}
+    env:
+      RPMBUILD_TOPDIR: /var/tmp/obsidian-rpmbuild
+      UPGRADE_RPMBUILD_TOPDIR: /var/tmp/obsidian-rpmbuild-upgrade
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -89,12 +34,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install Fedora build dependencies
+      - name: Install Fedora build and runtime dependencies
         run: |
           dnf install -y \
             rust cargo rustfmt clippy clang llvm-devel openssl-devel libbpf-devel \
             elfutils-libelf-devel pkgconfig bpftool selinux-policy-devel \
-            policycoreutils make rpm-build iproute procps-ng
+            selinux-policy-targeted checkpolicy policycoreutils \
+            make gcc rpm-build systemd systemd-rpm-macros \
+            nftables polkit shadow-utils iproute procps-ng git tar gzip
           cargo --version
           rustc --version
 
@@ -102,64 +49,147 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Release build
-        run: cargo build --workspace --release
+        run: cargo build --workspace --release --locked
 
       - name: Workspace tests
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
 
       - name: BPF object and SELinux policy build
         run: |
-          cargo build -p obsidian-bpf --release
+          set -euo pipefail
+          cargo build -p obsidian-bpf --release --locked
           rm -f packaging/selinux/obsidian.pp
           make -f /usr/share/selinux/devel/Makefile -C packaging/selinux obsidian.pp
+          test -f packaging/selinux/obsidian.pp
 
-      - name: RPM build
-        run: rpmbuild -ba packaging/rpm/obsidian.spec
-
-      - name: RPM contents check
+      - name: Build Fedora RPMs from the committed source archive
         run: |
-          set -e
-          RPM=$(find /root/rpmbuild/RPMS -name 'obsidian-*.rpm' | head -n1)
+          set -euo pipefail
+          TOP="$RPMBUILD_TOPDIR"
+          rm -rf "$TOP"
+          mkdir -p "$TOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          git archive --format=tar.gz \
+            --prefix="obsidian-${PRODUCT_VERSION}/" \
+            -o "$TOP/SOURCES/obsidian-${PRODUCT_VERSION}.tar.gz" HEAD
+          test -s "$TOP/SOURCES/obsidian-${PRODUCT_VERSION}.tar.gz"
+          cp packaging/rpm/obsidian.spec "$TOP/SPECS/obsidian.spec"
+          rpmbuild --define "_topdir $TOP" -ba "$TOP/SPECS/obsidian.spec"
+          test -n "$(find "$TOP/RPMS" -name 'obsidian-*.rpm' -print -quit)"
+          test -n "$(find "$TOP/SRPMS" -name 'obsidian-*.src.rpm' -print -quit)"
+
+      - name: Inspect RPM contents and metadata
+        run: |
+          set -euo pipefail
+          TOP="$RPMBUILD_TOPDIR"
+          RPM=$(find "$TOP/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' -print -quit)
+          test -n "$RPM"
           echo "Checking $RPM"
-          for artifact in obsidiand obsidian-engine obsidianctl bpf_lsm_tracker.bpf.o obsidian.pp obsidian.fc org.obsidian.firewall.policy obsidian.service obsidian.conf obsidian.toml; do
-            if ! rpm -qlp "$RPM" | grep -q "$artifact"; then
+          rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE}.%{ARCH}\n' "$RPM" | tee /tmp/rpm-nevra.txt
+          grep -q '^obsidian 0\.1\.0-1\.' /tmp/rpm-nevra.txt
+          LIST=$(rpm -qlp "$RPM")
+          for artifact in \
+            /usr/bin/obsidiand \
+            /usr/bin/obsidian-engine \
+            /usr/bin/obsidianctl \
+            /usr/lib/systemd/system/obsidian.service \
+            /usr/lib/tmpfiles.d/obsidian.conf \
+            /etc/obsidian/obsidian.toml \
+            /usr/lib/obsidian/bpf_lsm_tracker.bpf.o \
+            /usr/share/obsidian/selinux/obsidian.te \
+            /usr/share/obsidian/selinux/obsidian.fc \
+            /usr/share/selinux/packages/obsidian.pp \
+            /usr/share/polkit-1/actions/org.obsidian.firewall.policy; do
+            if ! grep -Fxq "$artifact" <<<"$LIST"; then
               echo "MISSING: $artifact" >&2
               exit 1
             fi
           done
           echo "All required RPM artifacts present"
 
-      - name: RPM lifecycle check
+      - name: Build upgrade-test RPM
         run: |
-          set -e
-          RPM=$(find /root/rpmbuild/RPMS -name 'obsidian-*.rpm' | head -n1)
+          set -euo pipefail
+          TOP="$RPMBUILD_TOPDIR"
+          TOP2="$UPGRADE_RPMBUILD_TOPDIR"
+          rm -rf "$TOP2"
+          mkdir -p "$TOP2"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cp "$TOP/SOURCES/obsidian-${PRODUCT_VERSION}.tar.gz" "$TOP2/SOURCES/"
+          cp packaging/rpm/obsidian.spec "$TOP2/SPECS/obsidian.spec"
+          rpmbuild --define "_topdir $TOP2" --define "obsidian_release 2" \
+            -bb "$TOP2/SPECS/obsidian.spec"
+          RPM2=$(find "$TOP2/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' -print -quit)
+          test -n "$RPM2"
+          rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE}.%{ARCH}\n' "$RPM2" | tee /tmp/rpm-upgrade-nevra.txt
+          grep -q '^obsidian 0\.1\.0-2\.' /tmp/rpm-upgrade-nevra.txt
+
+      - name: Run install, upgrade, and uninstall lifecycle check
+        run: |
+          set -euo pipefail
+          TOP="$RPMBUILD_TOPDIR"
+          TOP2="$UPGRADE_RPMBUILD_TOPDIR"
+          RPM=$(find "$TOP/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' -print -quit)
+          RPM2=$(find "$TOP2/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' -print -quit)
+          test -n "$RPM"
+          test -n "$RPM2"
           rpm -ivh "$RPM"
-          rpm -Uvh --force "$RPM"
+          rpm -q obsidian
+          getent passwd obsidian >/dev/null
+          getent group obsidian >/dev/null
+          test -x /usr/bin/obsidiand
+          test -x /usr/bin/obsidian-engine
+          test -x /usr/bin/obsidianctl
+          test -f /usr/lib/obsidian/bpf_lsm_tracker.bpf.o
+          test -f /usr/share/selinux/packages/obsidian.pp
+          test -f /usr/share/polkit-1/actions/org.obsidian.firewall.policy
+          test "$(stat -c '%U:%G %a' /etc/obsidian/obsidian.toml)" = "root:root 644"
+          test "$(stat -c '%U:%G %a' /usr/bin/obsidiand)" = "root:root 755"
+          test -d /var/lib/obsidian
+          test "$(stat -c '%U:%G %a' /var/lib/obsidian)" = "obsidian:obsidian 750"
+          test -d /run/obsidian
+          test "$(stat -c '%U:%G %a' /run/obsidian)" = "obsidian:obsidian 750"
+          rpm -Uvh "$RPM2"
+          rpm -q --qf '%{VERSION}-%{RELEASE}\n' obsidian | grep -q '^0\.1\.0-2\.'
           rpm -e obsidian
+          if rpm -q obsidian >/dev/null 2>&1; then
+            echo "obsidian package still installed after erase" >&2
+            exit 1
+          fi
+          test ! -e /usr/bin/obsidiand
+          test ! -e /usr/bin/obsidian-engine
+          test ! -e /usr/lib/systemd/system/obsidian.service
+          test ! -e /etc/obsidian/obsidian.toml
           echo "RPM install/upgrade/uninstall passed"
 
-      - name: Upload Fedora RPMs and checksums
+      - name: Generate release checksums
+        run: |
+          set -euo pipefail
+          TOP="$RPMBUILD_TOPDIR"
+          rm -rf /tmp/release-rpms
+          mkdir -p /tmp/release-rpms
+          find "$TOP/RPMS" "$TOP/SRPMS" -name '*.rpm' -exec cp -t /tmp/release-rpms {} +
+          test -n "$(find /tmp/release-rpms -name 'obsidian-*.rpm' -print -quit)"
+          (
+            cd /tmp/release-rpms
+            sha256sum -- *.rpm > SHA256SUMS
+            cat SHA256SUMS
+          )
+
+      - name: Upload validated Fedora RPMs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: obsidian-linux-fedora-${{ matrix.fedora }}-rpms
           if-no-files-found: error
-          path: |
-            /root/rpmbuild/RPMS/**/*.rpm
-            /root/rpmbuild/SRPMS/*.src.rpm
+          path: /tmp/release-rpms/*.rpm
 
-      - name: Write RPM checksums
-        run: |
-          find /root/rpmbuild/RPMS /root/rpmbuild/SRPMS -name '*.rpm' -print0 | sort -z | xargs -0 sha256sum > /tmp/rpm-sha256.txt
-          cat /tmp/rpm-sha256.txt
-
-      - name: Upload RPM checksums
+      - name: Upload Fedora RPM checksums
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: obsidian-linux-fedora-${{ matrix.fedora }}-sha256
-          path: /tmp/rpm-sha256.txt
+          if-no-files-found: error
+          path: /tmp/release-rpms/SHA256SUMS
 
   linux-kernel-checks:
     name: Linux kernel-level checks (BPF, TUN, DNS, SELinux enforcing)
