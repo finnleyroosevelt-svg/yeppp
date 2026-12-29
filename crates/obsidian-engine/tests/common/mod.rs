@@ -4,10 +4,10 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes128Gcm, Aes256Gcm};
 use chacha20poly1305::{ChaCha20Poly1305, XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
-use md5::Md5;
+use md5::{Digest as Md5Digest, Md5};
 use rand::RngCore;
 use sha1::Sha1;
-use sha2::Sha256;
+use sha2::{Digest as Sha2Digest, Sha256};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1296,7 +1296,7 @@ pub async fn spawn_dns_mock(answers: Vec<(String, u16, IpAddr)>) -> DnsMock {
     }
 }
 
-pub async fn read_with_timeout<R: tokio::io::AsyncRead + Unpin>(
+pub async fn read_with_timeout<R: tokio::io::AsyncRead + Unpin + ?Sized>(
     r: &mut R,
     buf: &mut [u8],
     label: &str,

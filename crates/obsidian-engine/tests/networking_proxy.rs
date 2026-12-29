@@ -7,9 +7,9 @@ use obsidian_engine::config::ProxyDef;
 use obsidian_engine::proxy::shadowsocks::SsConnector;
 use obsidian_engine::proxy::vless::VlessConnector;
 use obsidian_engine::proxy::vmess::VmessConnector;
-use obsidian_engine::proxy::{ProxyConnector, UdpTunnel};
+use obsidian_engine::proxy::ProxyConnector;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 
 const VLESS_UUID: &str = "11111111-1111-4111-8111-111111111111";
 const VMESS_UUID: &str = "22222222-2222-4222-8222-222222222222";
