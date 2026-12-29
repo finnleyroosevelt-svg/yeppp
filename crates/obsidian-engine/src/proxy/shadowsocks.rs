@@ -547,7 +547,12 @@ impl AsyncRead for SsStream {
             if me.plain_pos < me.plain.len() {
                 continue;
             }
-            eprintln!("SS-CLIENT: poll_read state={:?} raw_len={} plain_len={}", me.dec_state, me.raw.len(), me.plain.len());
+            eprintln!(
+                "SS-CLIENT: poll_read state={:?} raw_len={} plain_len={}",
+                me.dec_state,
+                me.raw.len(),
+                me.plain.len()
+            );
             // Need more raw data.
             let need = match me.dec_state {
                 DecState::WaitSalt => me.kind.salt_size(),
@@ -584,7 +589,11 @@ impl AsyncWrite for SsStream {
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         let me = &mut *self;
-        eprintln!("SS-CLIENT: poll_write buf_len={} out_pending={}", buf.len(), me.out.len());
+        eprintln!(
+            "SS-CLIENT: poll_write buf_len={} out_pending={}",
+            buf.len(),
+            me.out.len()
+        );
         if !me.out.is_empty() {
             match me.poll_drain_out(cx) {
                 Poll::Pending => return Poll::Pending,
@@ -608,7 +617,11 @@ impl AsyncWrite for SsStream {
         me.out_pos = 0;
         me.out.extend_from_slice(&ct_len);
         me.out.extend_from_slice(&ct_payload);
-        eprintln!("SS-CLIENT: poll_write framed take={} out_len={}", take, me.out.len());
+        eprintln!(
+            "SS-CLIENT: poll_write framed take={} out_len={}",
+            take,
+            me.out.len()
+        );
         // The complete encrypted frame is now buffered. A pending flush is
         // allowed; a write error must be returned instead of hidden.
         match me.poll_drain_out(cx) {
