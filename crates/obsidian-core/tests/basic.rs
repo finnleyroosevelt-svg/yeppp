@@ -181,8 +181,17 @@ fn storage_pending_roundtrip() {
 
 #[test]
 fn auth_root_is_admin() {
-    // Root (uid 0) should always be authorized
-    assert!(obsidian_core::auth::is_admin(0, 1));
+    // Invalid/forged peer credentials fail closed before any Polkit check.
+    assert!(!obsidian_core::auth::is_admin(0, 0));
+    assert!(!obsidian_core::auth::is_admin(0, u32::MAX));
+    assert!(!obsidian_core::auth::is_admin(u32::MAX, 1));
+    // A mismatched claimed uid for our own process must be rejected.
+    let euid = unsafe { libc::geteuid() };
+    let pid = std::process::id();
+    assert!(!obsidian_core::auth::is_admin(euid.wrapping_add(1), pid));
+    if euid == 0 {
+        assert!(obsidian_core::auth::is_admin(0, pid));
+    }
 }
 
 #[test]
@@ -236,18 +245,72 @@ fn firewall_status_firewalld_field() {
 
 #[test]
 fn auth_nonroot_without_pkcheck() {
-    // When pkcheck is not available, non-root should be denied.
-    // This test may pass or fail depending on whether pkcheck exists on the test host.
-    // On CI without pkcheck, is_admin(1000, 1) should return false.
-    // We only assert that uid 0 is always admin.
-    assert!(obsidian_core::auth::is_admin(0, 1));
+    // A forged non-root claim for pid 1 (owned by root) is denied even when
+    // the caller cannot talk to Polkit. Non-root self-claims are only granted
+    // if pkcheck explicitly succeeds, never unconditionally.
+    assert!(!obsidian_core::auth::is_admin(1000, 1));
+    assert!(!obsidian_core::auth::is_admin(65534, 1));
+}
+
+fn test_daemon_core(socket_path: &str) -> obsidian_core::DaemonCore {
+    let storage = Storage::in_memory().unwrap();
+    let supervisor = obsidian_core::EngineSupervisor::new(
+        "/usr/bin/false".into(),
+        format!("{}.engine.sock", socket_path),
+        "/tmp".into(),
+    );
+    obsidian_core::DaemonCore::new(storage, socket_path.to_string(), supervisor).unwrap()
 }
 
 #[test]
-fn nftables_manager_creation() {
-    let nft = obsidian_core::NftablesManager::new();
-    // Just verify it can be created without panic
-    let _ = nft;
+fn daemon_core_constructs_and_rejects_unauthorized_admin_requests() {
+    use obsidian_common::{IpcRequest, IpcResponse, PeerCredentials};
+    let core = test_daemon_core("/run/obsidian/test.sock");
+    let forged = PeerCredentials {
+        pid: 1,
+        uid: 12345,
+        gid: 12345,
+    };
+    match core.handle_request(
+        IpcRequest::Hello {
+            client_version: "test".into(),
+        },
+        forged.clone(),
+    ) {
+        IpcResponse::Ok => {}
+        other => panic!("unexpected hello response: {:?}", other),
+    }
+    match core.handle_request(IpcRequest::Status, forged.clone()) {
+        IpcResponse::Status(status) => {
+            assert!(status.running);
+            assert_eq!(status.socket_path, "/run/obsidian/test.sock");
+            assert_eq!(status.rules_count, 0);
+        }
+        other => panic!("unexpected status response: {:?}", other),
+    }
+    let rule = FirewallRule {
+        id: Uuid::new_v4(),
+        name: "unauthorized".into(),
+        enabled: true,
+        action: RuleAction::Allow,
+        duration: RuleDuration::Permanent,
+        identity: None,
+        scope: obsidian_common::RuleScope::System,
+        protocol: Some(Protocol::Tcp),
+        family: Some(AddressFamily::V4),
+        dst: None,
+        port: Some(443),
+        uid: Some(1000),
+        created_at: chrono::Utc::now(),
+        updated_at: chrono::Utc::now(),
+        hit_count: 0,
+        expires_at: None,
+    };
+    match core.handle_request(IpcRequest::RulesAdd { rule }, forged) {
+        IpcResponse::Error { code, .. } => assert_eq!(code, "UNAUTHORIZED"),
+        other => panic!("unauthorized rule add must fail closed: {:?}", other),
+    }
+    assert!(core.rules.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -339,4 +402,291 @@ fn pending_storage_roundtrip() {
     let loaded = s.load_pending().unwrap();
     assert_eq!(loaded.len(), 1);
     assert_eq!(loaded[0].connection.dst.addr, "1.2.3.4");
+}
+
+#[test]
+fn daemon_config_validation_rejects_unsafe_values() {
+    use obsidian_core::config::{validate_file_config, FileConfig};
+    let valid: FileConfig = toml::from_str(
+        r#"
+        socket = "/run/obsidian/obsidian.sock"
+        data = "/tmp/obsidian-test.db"
+        engine_bin = "/usr/bin/sh"
+        log_level = "info"
+        enforcement_mode = "per-app"
+        [firewall]
+        default_deny = true
+        ipv6 = true
+        [identity]
+        resolve_sha256 = false
+        "#,
+    )
+    .unwrap();
+    assert!(validate_file_config(&valid).is_ok());
+
+    let unknown = toml::from_str::<FileConfig>("unknown_key = 1\n");
+    assert!(unknown.is_err(), "unknown config keys must be rejected");
+
+    let invalid: FileConfig = toml::from_str(
+        r#"
+        socket = "relative.sock"
+        engine_bin = "/does/not/exist/obsidian-engine"
+        log_level = "loud"
+        enforcement_mode = "none"
+        [firewall]
+        default_deny = false
+        ipv6 = false
+        "#,
+    )
+    .unwrap();
+    let err = validate_file_config(&invalid).unwrap_err();
+    for needle in [
+        "default_deny=false",
+        "ipv6=false",
+        "unsupported enforcement_mode",
+        "invalid log_level",
+        "engine_bin does not exist",
+        "socket must be an absolute path",
+    ] {
+        assert!(err.contains(needle), "missing {:?} in {:?}", needle, err);
+    }
+
+    let mut missing = FileConfig::default();
+    missing.socket = Some("  ".into());
+    missing.engine_socket = Some("rel.sock".into());
+    let err = validate_file_config(&missing).unwrap_err();
+    assert!(err.contains("socket must not be empty"));
+    assert!(err.contains("engine_socket must be an absolute path"));
+}
+
+#[tokio::test]
+async fn ipc_server_roundtrip_malformed_and_oversized_frames() {
+    use obsidian_common::{decode_frame, encode_frame, IpcRequest, IpcResponse, MAX_FRAME_SIZE};
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir = std::env::temp_dir().join(format!("obsidian-ipc-test-{}", Uuid::new_v4()));
+    let socket = dir.join("obsidian.sock");
+    let socket_str = socket.to_string_lossy().to_string();
+    let core = Arc::new(test_daemon_core(&socket_str));
+    let task_socket = socket_str.clone();
+    let server =
+        tokio::spawn(async move { obsidian_core::server::run_server(&task_socket, core).await });
+
+    let mut stream = None;
+    for _ in 0..200 {
+        if let Ok(s) = tokio::net::UnixStream::connect(&socket).await {
+            stream = Some(s);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let mut stream = stream.expect("IPC server did not start");
+    let mode = std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o660);
+
+    // Malformed JSON gets a typed BAD_REQUEST error and the connection stays usable.
+    let bad = b"{not json";
+    stream
+        .write_all(&(bad.len() as u32).to_be_bytes())
+        .await
+        .unwrap();
+    stream.write_all(bad).await.unwrap();
+    let mut lenbuf = [0u8; 4];
+    stream.read_exact(&mut lenbuf).await.unwrap();
+    let len = u32::from_be_bytes(lenbuf) as usize;
+    let mut framed = lenbuf.to_vec();
+    let mut payload = vec![0u8; len];
+    stream.read_exact(&mut payload).await.unwrap();
+    framed.extend_from_slice(&payload);
+    match decode_frame::<IpcResponse>(&framed).unwrap() {
+        IpcResponse::Error { code, message } => {
+            assert_eq!(code, "BAD_REQUEST");
+            assert_eq!(message, "invalid json");
+        }
+        other => panic!("expected BAD_REQUEST, got {:?}", other),
+    }
+
+    // Multiple typed requests are supported on one connection.
+    let hello = encode_frame(&IpcRequest::Hello {
+        client_version: "test".into(),
+    })
+    .unwrap();
+    stream.write_all(&hello).await.unwrap();
+    stream.read_exact(&mut lenbuf).await.unwrap();
+    let len = u32::from_be_bytes(lenbuf) as usize;
+    let mut payload = vec![0u8; len];
+    stream.read_exact(&mut payload).await.unwrap();
+    let mut framed = lenbuf.to_vec();
+    framed.extend_from_slice(&payload);
+    assert!(matches!(
+        decode_frame::<IpcResponse>(&framed).unwrap(),
+        IpcResponse::Ok
+    ));
+
+    // A declared frame larger than MAX_FRAME_SIZE closes the connection without allocation.
+    stream
+        .write_all(&((MAX_FRAME_SIZE as u32) + 1).to_be_bytes())
+        .await
+        .unwrap();
+    let mut byte = [0u8; 1];
+    let n = tokio::time::timeout(std::time::Duration::from_secs(2), stream.read(&mut byte))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(n, 0, "server must close oversized frame connection");
+    drop(stream);
+    server.abort();
+    let _ = server.await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn packaging_layout_agrees_with_runtime_assets() {
+    use obsidian_core::auth::{
+        ACTION_APP_APPROVE, ACTION_APP_DENY, ACTION_CONFIG_MODIFY, ACTION_FIREWALL_MODIFY,
+        ACTION_RECOVERY,
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    for asset in [
+        "packaging/systemd/obsidian.service",
+        "packaging/tmpfiles/obsidian.conf",
+        "packaging/polkit/org.obsidian.firewall.policy",
+        "packaging/selinux/obsidian.te",
+        "packaging/selinux/obsidian.fc",
+        "packaging/config/obsidian.toml.example",
+        "packaging/rpm/obsidian.spec",
+        ".github/workflows/build.yml",
+        "LICENSE",
+    ] {
+        assert!(
+            root.join(asset).is_file(),
+            "missing packaging asset {}",
+            asset
+        );
+    }
+
+    let spec = read("packaging/rpm/obsidian.spec");
+    for needle in [
+        "Source0:        %{name}-%{version}.tar.gz",
+        "Release:        %{obsidian_release}%{?dist}",
+        "cargo build --release --workspace --locked",
+        "%{_bindir}/obsidiand",
+        "%{_bindir}/obsidian-engine",
+        "%{_bindir}/obsidianctl",
+        "%{_unitdir}/obsidian.service",
+        "%{_tmpfilesdir}/obsidian.conf",
+        "%{_prefix}/lib/obsidian/bpf_lsm_tracker.bpf.o",
+        "%{_datadir}/obsidian/selinux/obsidian.te",
+        "%{_datadir}/obsidian/selinux/obsidian.fc",
+        "%{_datadir}/selinux/packages/obsidian.pp",
+        "%{_datadir}/polkit-1/actions/org.obsidian.firewall.policy",
+        "%config(noreplace) %{_sysconfdir}/obsidian/obsidian.toml",
+    ] {
+        assert!(spec.contains(needle), "spec missing {}", needle);
+    }
+    assert!(!spec.contains("/root/rpmbuild"));
+    let legacy = ["mi", "homo"].concat();
+    assert!(!spec.to_ascii_lowercase().contains(&legacy));
+
+    let workflow = read(".github/workflows/build.yml");
+    for needle in [
+        "git archive --format=tar.gz",
+        "obsidian-${PRODUCT_VERSION}.tar.gz",
+        "rpmbuild --define \"_topdir $TOP\" -ba",
+        "rpmbuild --define \"_topdir $TOP2\" --define \"obsidian_release 2\"",
+        "rpm -ivh",
+        "rpm -Uvh",
+        "rpm -e obsidian",
+        "sha256sum -- *.rpm > SHA256SUMS",
+        "obsidian-linux-fedora-${{ matrix.fedora }}-rpms",
+        "fedora: [\"44\", \"45\"]",
+    ] {
+        assert!(workflow.contains(needle), "workflow missing {}", needle);
+    }
+    assert!(!workflow.contains("/root/rpmbuild"));
+
+    let service = read("packaging/systemd/obsidian.service");
+    for needle in [
+        "User=obsidian",
+        "Group=obsidian",
+        "ExecStart=/usr/bin/obsidiand --config /etc/obsidian/obsidian.toml --socket /run/obsidian/obsidian.sock --data /var/lib/obsidian/obsidian.db",
+        "RuntimeDirectory=obsidian",
+        "StateDirectory=obsidian",
+        "ConfigurationDirectory=obsidian",
+        "AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_BPF CAP_PERFMON",
+        "ProtectSystem=strict",
+        "SELinuxContext=system_u:system_r:obsidian_t:s0",
+    ] {
+        assert!(service.contains(needle), "service missing {}", needle);
+    }
+
+    let tmpfiles = read("packaging/tmpfiles/obsidian.conf");
+    for line in [
+        "d /run/obsidian 0750 obsidian obsidian -",
+        "d /var/lib/obsidian 0750 obsidian obsidian -",
+        "d /etc/obsidian 0750 root obsidian -",
+    ] {
+        assert!(tmpfiles.contains(line), "tmpfiles missing {}", line);
+    }
+
+    let polkit = read("packaging/polkit/org.obsidian.firewall.policy");
+    for action in [
+        ACTION_FIREWALL_MODIFY,
+        ACTION_APP_APPROVE,
+        ACTION_APP_DENY,
+        ACTION_RECOVERY,
+        ACTION_CONFIG_MODIFY,
+    ] {
+        assert!(polkit.contains(&format!("id=\"{}\"", action)));
+    }
+    assert!(!polkit.contains("<allow_active>yes</allow_active>"));
+
+    let fc = read("packaging/selinux/obsidian.fc");
+    for needle in [
+        "/usr/bin/obsidiand",
+        "/usr/bin/obsidian-engine",
+        "/usr/lib/obsidian(/.*)?",
+        "/etc/obsidian(/.*)?",
+        "/run/obsidian(/.*)?",
+        "/var/lib/obsidian(/.*)?",
+    ] {
+        assert!(fc.contains(needle), "selinux fc missing {}", needle);
+    }
+    let te = read("packaging/selinux/obsidian.te");
+    assert!(te.contains("domain_auto_trans(obsidian_t, obsidian_engine_exec_t, obsidian_engine_t)"));
+    assert!(te.contains("type obsidian_engine_t"));
+    assert!(te.contains("policy_module(obsidian"));
+
+    let example_cfg = read("packaging/config/obsidian.toml.example");
+    assert!(example_cfg.contains("socket = \"/run/obsidian/obsidian.sock\""));
+    assert!(example_cfg.contains("data = \"/var/lib/obsidian/obsidian.db\""));
+    assert!(example_cfg.contains("default_deny = true"));
+    assert!(example_cfg.contains("ipv6 = true"));
+}
+
+#[test]
+fn docs_and_code_contain_no_legacy_runtime_terms() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for rel in [
+        "README.md",
+        "docs/cli-command-matrix.md",
+        "docs/ui-api-contract.md",
+        "docs/compatibility.md",
+        "crates/obsidian-common/src/policy.rs",
+        "crates/obsidian-core/src/daemon.rs",
+        "crates/obsidianctl/src/main.rs",
+    ] {
+        let content = std::fs::read_to_string(root.join(rel)).unwrap();
+        let lower = content.to_ascii_lowercase();
+        let legacy_a = ["mi", "homo"].concat();
+        let legacy_b = ["meow", "-rs"].concat();
+        assert!(
+            !lower.contains(&legacy_a) && !lower.contains(&legacy_b),
+            "legacy runtime terminology remains in {}",
+            rel
+        );
+    }
 }
