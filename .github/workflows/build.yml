@@ -128,7 +128,7 @@ jobs:
         run: |
           set -euo pipefail
           TOP="$RPMBUILD_TOPDIR"
-          RPM=$(find "$TOP/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' -print -quit)
+          RPM=$(find "$TOP/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' ! -name '*debugsource*' -print -quit)
           test -n "$RPM"
           echo "Checking $RPM"
           rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE}.%{ARCH}\n' "$RPM" | tee /tmp/rpm-nevra.txt
@@ -164,7 +164,7 @@ jobs:
           cp packaging/rpm/obsidian.spec "$TOP2/SPECS/obsidian.spec"
           rpmbuild --define "_topdir $TOP2" --define "obsidian_release 2" \
             -bb "$TOP2/SPECS/obsidian.spec"
-          RPM2=$(find "$TOP2/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' -print -quit)
+          RPM2=$(find "$TOP2/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' ! -name '*debugsource*' -print -quit)
           test -n "$RPM2"
           rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE}.%{ARCH}\n' "$RPM2" | tee /tmp/rpm-upgrade-nevra.txt
           grep -q '^obsidian 0\.1\.0-2\.' /tmp/rpm-upgrade-nevra.txt
@@ -174,8 +174,8 @@ jobs:
           set -euo pipefail
           TOP="$RPMBUILD_TOPDIR"
           TOP2="$UPGRADE_RPMBUILD_TOPDIR"
-          RPM=$(find "$TOP/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' -print -quit)
-          RPM2=$(find "$TOP2/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' -print -quit)
+          RPM=$(find "$TOP/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' ! -name '*debugsource*' -print -quit)
+          RPM2=$(find "$TOP2/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' ! -name '*debugsource*' -print -quit)
           test -n "$RPM"
           test -n "$RPM2"
           rpm -ivh "$RPM"

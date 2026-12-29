@@ -253,6 +253,17 @@ impl Engine {
     /// is returned to the caller, which restores the previous active profile
     /// for profile activation/update paths.
     pub async fn apply_profile(&self, p: &Profile) -> Result<(), String> {
+        // Ensure the applied profile is registered as the active profile in the
+        // profile manager. Runtime resolution (direct proxies, health probes)
+        // looks up proxies through the active profile, so applying a profile
+        // must make it active even when callers bypass the ProfileUse flow.
+        {
+            let mut pm = self.profile_manager.lock().unwrap();
+            if !pm.profiles.contains_key(&p.id) {
+                pm.profiles.insert(p.id.clone(), p.clone());
+            }
+            let _ = pm.activate(&p.id);
+        }
         let _guard = self.mutation.lock().await;
         self.apply_profile_locked(p).await
     }
