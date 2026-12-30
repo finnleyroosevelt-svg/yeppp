@@ -609,6 +609,7 @@ fn packaging_layout_agrees_with_runtime_assets() {
         "63e07c9ba9de49c6f5433bfeb4690a4b79e7542f1c8f50f14d708b3399fbeff9",
         "Privileged TUN integration test",
         "ADAPTER_mihomo_service_EXIT",
+        "ADAPTER_batch2_config_EXIT",
         "ADAPTER_UNIT_EXIT",
         "CORE_TESTS_EXIT",
         "rpmbuild --define \"_topdir $TOP\" -ba",

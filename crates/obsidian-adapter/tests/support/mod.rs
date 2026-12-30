@@ -169,8 +169,19 @@ pub fn expect_error(resp: EngineResponse) -> (String, String) {
 }
 
 pub fn profile_yaml_with_proxy(proxy_block: &str, rules: &str, tun_enabled: bool) -> String {
+    let mut members = Vec::new();
+    for (name, key) in [("ss-a", "type: ss\n"), ("vl-a", "type: vless\n"), ("vm-a", "type: vmess\n")] {
+        if proxy_block.contains(key) {
+            members.push(name);
+        }
+    }
+    members.push("DIRECT");
+    let group = members
+        .iter()
+        .map(|m| format!("      - {}\n", m))
+        .collect::<String>();
     format!(
-        "mixed-port: 0\nallow-lan: false\nipv6: true\nmode: rule\nlog-level: warning\nproxies:\n{proxy_block}proxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n      - ss-a\n      - vl-a\n      - vm-a\n      - DIRECT\nrules:\n{rules}{tun_block}",
+        "mixed-port: 0\nallow-lan: false\nipv6: true\nmode: rule\nlog-level: warning\nproxies:\n{proxy_block}proxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n{group}rules:\n{rules}{tun_block}",
         tun_block = if tun_enabled {
             "tun:\n  enable: true\n  stack: gvisor\n  auto-route: true\n  auto-redirect: false\n  device: obsittest0\n  mtu: 1500\n"
         } else {

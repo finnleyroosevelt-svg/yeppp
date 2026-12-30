@@ -77,6 +77,7 @@ fn make_supervisor(
 ) -> (MihomoSupervisor, PathBuf, PathBuf, PathBuf) {
     let _ = std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755));
     let runtime_dir = dir.path().join("run");
+    std::fs::create_dir_all(&runtime_dir).unwrap();
     let config_path = runtime_dir.join("config.yaml");
     let socket_path = runtime_dir.join("mihomo.sock");
     let (uid, gid) = nobody_uid_gid();
@@ -144,12 +145,10 @@ async fn batch2_missing_asset_fails_validation() {
         "external-controller-unix: {}\nmixed-port: 0\nmode: rule\nrule-providers:\n  missing:\n    type: file\n    behavior: classical\n    path: /nonexistent/path.yaml\nrules:\n  - RULE-SET,missing,REJECT\n",
         socket_path.to_string_lossy()
     );
-    let (ok, _out) = MihomoConfig::validate(&bin.to_string_lossy(), &config_path);
     // write then validate
     std::fs::write(&config_path, &yaml).unwrap();
     let (ok2, out2) = MihomoConfig::validate(&bin.to_string_lossy(), &config_path);
-    // mihomo may or may not reject missing file at validation; accept either but log
-    let _ = (ok, ok2, out2, sup);
+    assert!(!ok2, "missing rule provider must fail validation: {}", out2);
 }
 
 #[tokio::test]

@@ -269,8 +269,19 @@ fn spawn_real_helper(socket_path: &std::path::Path) {
 }
 
 fn tls_in_profile_yaml(proxy_block: &str, rules: &str, device: &str, dns_port: u16) -> String {
+    let mut members = Vec::new();
+    for (name, key) in [("ss-a", "type: ss\n"), ("vl-a", "type: vless\n"), ("vm-a", "type: vmess\n")] {
+        if proxy_block.contains(key) {
+            members.push(name);
+        }
+    }
+    members.push("DIRECT");
+    let group = members
+        .iter()
+        .map(|m| format!("      - {}\n", m))
+        .collect::<String>();
     format!(
-        "mixed-port: 0\nallow-lan: false\nipv6: true\nmode: rule\nlog-level: warning\ndns:\n  enable: true\n  ipv6: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  fake-ip-range6: fc00::/18\n  default-nameserver:\n    - 127.0.0.1:{dns_port}\n  nameserver:\n    - 127.0.0.1:{dns_port}\nproxies:\n{proxy_block}proxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n      - ss-a\n      - vl-a\n      - vm-a\n      - DIRECT\nrules:\n{rules}tun:\n  enable: true\n  stack: gvisor\n  auto-route: true\n  auto-redirect: false\n  device: {device}\n  mtu: 1500\n"
+        "mixed-port: 0\nallow-lan: false\nipv6: true\nmode: rule\nlog-level: warning\ndns:\n  enable: true\n  ipv6: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  fake-ip-range6: fc00::/18\n  default-nameserver:\n    - 127.0.0.1:{dns_port}\n  nameserver:\n    - 127.0.0.1:{dns_port}\nproxies:\n{proxy_block}proxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n{group}rules:\n{rules}tun:\n  enable: true\n  stack: gvisor\n  auto-route: true\n  auto-redirect: false\n  device: {device}\n  mtu: 1500\n"
     )
 }
 
@@ -424,16 +435,17 @@ async fn mihomo_tun_real_traffic_dns_rules_and_cleanup() {
     let helper_socket = dir.path().join("helper.sock");
     spawn_real_helper(&helper_socket);
     let (uid, gid) = nobody();
+    let data_s = data.to_string_lossy().to_string();
+    let bin_s = bin.to_string_lossy().to_string();
+    let helper_s = helper_socket.to_string_lossy().to_string();
+    let runtime_s = runtime.to_string_lossy().to_string();
+    let ctrl_s = controller_socket.to_string_lossy().to_string();
     let service = Arc::new(
-        AdapterService::new_with_run_user(
-            data,
-            bin.to_string_lossy().to_string(),
-            helper_socket.to_string_lossy().to_string(),
-            runtime.to_string_lossy().to_string(),
-            controller_socket.to_string_lossy().to_string(),
-            uid,
-            gid,
-        )
+        tokio::task::spawn_blocking(move || {
+            AdapterService::new_with_run_user(data_s, bin_s, helper_s, runtime_s, ctrl_s, uid, gid)
+        })
+        .await
+        .expect("join")
         .expect("service"),
     );
 
