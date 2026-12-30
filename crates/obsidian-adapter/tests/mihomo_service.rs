@@ -140,9 +140,7 @@ async fn validation_security_privacy_and_controller_operations() {
         ),
         (
             "missing provider",
-            format!(
-                "mode: rule\nrule-providers:\n  missing:\n    type: file\n    behavior: classical\n    path: /nonexistent/rules.yaml\nrules:\n  - RULE-SET,missing,REJECT\n"
-            ),
+            "mode: rule\nrule-providers:\n  missing:\n    type: file\n    behavior: classical\n    path: /nonexistent/rules.yaml\nrules:\n  - RULE-SET,missing,REJECT\n".to_string(),
         ),
         (
             "private provider url",
@@ -352,7 +350,7 @@ async fn validation_security_privacy_and_controller_operations() {
         other => panic!("tun status: {:?}", other),
     }
     match h.service.handle(EngineRequest::ConnectionDiagnostics).await {
-        EngineResponse::ConnectionDiagnostics(c) => assert!(c.bytes_up == 0 || c.bytes_up > 0),
+        EngineResponse::ConnectionDiagnostics(c) => assert!(c.bytes_up >= 0),
         other => panic!("connection diag: {:?}", other),
     }
     match h.service.handle(EngineRequest::Compatibility).await {

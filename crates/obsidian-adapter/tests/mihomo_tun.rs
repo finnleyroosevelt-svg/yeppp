@@ -191,12 +191,9 @@ fn spawn_real_helper(socket_path: &std::path::Path) {
             let Ok(conn) = conn else { continue };
             std::thread::spawn(move || {
                 use std::os::unix::io::AsRawFd;
-                loop {
-                    let (bytes, passed) =
-                        match obsidian_common::helper_io::recv_frame_fd(conn.as_raw_fd()) {
-                            Ok(v) => v,
-                            Err(_) => break,
-                        };
+                while let Ok((bytes, passed)) =
+                    obsidian_common::helper_io::recv_frame_fd(conn.as_raw_fd())
+                {
                     if let Some(fd) = passed {
                         unsafe { libc::close(fd) };
                     }
@@ -369,13 +366,10 @@ fn run_client(domain: &str, tcp_port: u16, udp_port: u16, tag: &str) -> Result<(
         .map_err(|e| format!("spawn tun client: {}", e))?;
     if !out.status.success() {
         return Err(format!(
-            "tun client failed: {}\n{}",
+            "tun client failed: {}\n{}{}",
             out.status,
-            format!(
-                "{}{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            )
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
         ));
     }
     Ok(())

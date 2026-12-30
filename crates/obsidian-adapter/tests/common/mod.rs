@@ -58,14 +58,14 @@ impl Drop for TestServer {
     }
 }
 
-fn new_state(
-    _addr: SocketAddr,
-) -> (
+type ServerState = (
     Arc<Mutex<Vec<(String, u16)>>>,
     Arc<AtomicUsize>,
     Arc<AtomicUsize>,
     Arc<AtomicUsize>,
-) {
+);
+
+fn new_state(_addr: SocketAddr) -> ServerState {
     (
         Arc::new(Mutex::new(Vec::new())),
         Arc::new(AtomicUsize::new(0)),
@@ -862,7 +862,9 @@ fn take16(v: &[u8], off: usize) -> [u8; 16] {
     out
 }
 
-fn vmess_parse_header(header: &[u8]) -> Option<([u8; 16], [u8; 16], u8, u8, String, u16)> {
+type VmessHeader = ([u8; 16], [u8; 16], u8, u8, String, u16);
+
+fn vmess_parse_header(header: &[u8]) -> Option<VmessHeader> {
     if header.len() < 45 {
         return None;
     }
@@ -916,7 +918,7 @@ async fn vmess_handle(
         return;
     }
     let header_len = u16::from_be_bytes([len_plain[0], len_plain[1]]) as usize;
-    if header_len < 42 || header_len > 4096 {
+    if !(42..=4096).contains(&header_len) {
         return;
     }
     let hdr_key = kdf16(&ck, &[HEADER_KEY_SALT, &auth_id, &conn_nonce]);
@@ -983,7 +985,7 @@ async fn vmess_handle(
             break;
         }
         let frame_len = u16::from_be_bytes(lenbuf) as usize;
-        if frame_len < 16 || frame_len > (1 << 14) {
+        if !(16..=(1 << 14)).contains(&frame_len) {
             break;
         }
         let mut ct = vec![0u8; frame_len];
@@ -1055,12 +1057,9 @@ pub fn spawn_fake_helper(socket_path: &std::path::Path) {
             };
             std::thread::spawn(move || {
                 use std::os::unix::io::AsRawFd;
-                loop {
-                    let (bytes, passed) =
-                        match obsidian_common::helper_io::recv_frame_fd(conn.as_raw_fd()) {
-                            Ok(v) => v,
-                            Err(_) => break,
-                        };
+                while let Ok((bytes, passed)) =
+                    obsidian_common::helper_io::recv_frame_fd(conn.as_raw_fd())
+                {
                     if let Some(fd) = passed {
                         unsafe {
                             libc::close(fd);
