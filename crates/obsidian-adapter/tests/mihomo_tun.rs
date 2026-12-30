@@ -371,7 +371,11 @@ fn run_client(domain: &str, tcp_port: u16, udp_port: u16, tag: &str) -> Result<(
         return Err(format!(
             "tun client failed: {}\n{}",
             out.status,
-            format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            )
         ));
     }
     Ok(())
