@@ -9,10 +9,10 @@ jobs:
         with:
           toolchain: 1.85.0
       - run: cargo generate-lockfile
-      - run: git diff -- Cargo.lock > lock.diff || true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lock
-          path: |
-            Cargo.lock
-            lock.diff
+      - run: |
+          python3 - <<'PY'
+          import base64
+          print("LOCK_B64_START")
+          print(base64.b64encode(open("Cargo.lock","rb").read()).decode())
+          print("LOCK_B64_END")
+          PY
