@@ -196,7 +196,7 @@ pub fn profile_yaml_with_proxy(proxy_block: &str, rules: &str, tun_enabled: bool
 
 pub fn ss_proxy_block(port: u16) -> String {
     format!(
-        "  - name: ss-a\n    type: ss\n    server: 127.0.0.1\n    port: {}\n    cipher: aes-128-gcm\n    password: matrix-password\n",
+        "  - name: ss-a\n    type: ss\n    server: 127.0.0.1\n    port: {}\n    cipher: aes-128-gcm\n    password: matrix-password\n    udp: true\n",
         port
     )
 }
