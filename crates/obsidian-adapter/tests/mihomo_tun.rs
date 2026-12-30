@@ -446,7 +446,15 @@ async fn mihomo_tun_real_traffic_dns_rules_and_cleanup() {
     let ctrl_s = controller_socket.to_string_lossy().to_string();
     let service = Arc::new(
         tokio::task::spawn_blocking(move || {
-            AdapterService::new_with_run_user(data_s, bin_s, helper_s, runtime_s, ctrl_s, uid, gid)
+            AdapterService::new_with_run_user(
+                PathBuf::from(data_s),
+                bin_s,
+                helper_s,
+                runtime_s,
+                ctrl_s,
+                uid,
+                gid,
+            )
         })
         .await
         .expect("join")
