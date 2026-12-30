@@ -1456,10 +1456,7 @@ impl AdapterService {
                     .update_provider(&name)
                     .map_err(|e| OpError::engine(e.to_string()))?;
                 if status == 404 {
-                    return EngineResponse::Error {
-                        code: "NOT_FOUND".into(),
-                        message: format!("provider {}", name),
-                    };
+                    return Err(OpError::new("NOT_FOUND", format!("provider {}", name)));
                 }
                 controller_ok(status, &body)?;
                 Ok(EngineResponse::Ok)
