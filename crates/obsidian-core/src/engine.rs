@@ -71,12 +71,7 @@ fn clear_child_privileges() -> std::io::Result<()> {
 }
 
 impl EngineSupervisor {
-    pub fn new(
-        binary: String,
-        socket_path: String,
-        data_dir: String,
-        mihomo_bin: String,
-    ) -> Self {
+    pub fn new(binary: String, socket_path: String, data_dir: String, mihomo_bin: String) -> Self {
         Self {
             binary,
             socket_path,

@@ -55,7 +55,10 @@ pub async fn serve(
     }
     if sock_path.exists() {
         match std::os::unix::net::UnixStream::connect(sock_path) {
-            Ok(_) => anyhow::bail!("another obsidian-adapter is already listening on {}", socket_path),
+            Ok(_) => anyhow::bail!(
+                "another obsidian-adapter is already listening on {}",
+                socket_path
+            ),
             Err(_) => {
                 let _ = std::fs::remove_file(sock_path);
             }

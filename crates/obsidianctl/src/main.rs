@@ -1111,8 +1111,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 }
             }
             ProxyAction::Select { group, proxy } => {
-                let resp =
-                    send_request(&cli.socket, &IpcRequest::ProxySelect { group, proxy })?;
+                let resp = send_request(&cli.socket, &IpcRequest::ProxySelect { group, proxy })?;
                 print_resp(&resp, cli.json)?;
             }
             ProxyAction::Test { proxy, url } => {

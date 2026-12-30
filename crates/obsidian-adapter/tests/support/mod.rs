@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
-use obsidian_common::EngineResponse;
 use obsidian_adapter::service::AdapterService;
+use obsidian_common::EngineResponse;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -55,7 +55,11 @@ pub fn ensure_mihomo() -> PathBuf {
         .status()
         .expect("gunzip");
     assert!(status.success(), "gunzip failed");
-    assert_eq!(sha256_file(&tmpbin), MIHOMO_BIN_SHA, "binary checksum mismatch");
+    assert_eq!(
+        sha256_file(&tmpbin),
+        MIHOMO_BIN_SHA,
+        "binary checksum mismatch"
+    );
     let _ = std::fs::remove_file(&cache);
     std::fs::rename(&tmpbin, &cache).expect("rename");
     let _ = std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o755));

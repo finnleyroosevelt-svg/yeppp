@@ -677,8 +677,12 @@ fn packaging_layout_agrees_with_runtime_assets() {
     }
     assert!(!fc.contains("obsidian-engine"));
     let te = read("packaging/selinux/obsidian.te");
-    assert!(te.contains("domain_auto_trans(obsidian_t, obsidian_adapter_exec_t, obsidian_adapter_t)"));
-    assert!(te.contains("domain_auto_trans(obsidian_adapter_t, obsidian_mihomo_exec_t, obsidian_mihomo_t)"));
+    assert!(
+        te.contains("domain_auto_trans(obsidian_t, obsidian_adapter_exec_t, obsidian_adapter_t)")
+    );
+    assert!(te.contains(
+        "domain_auto_trans(obsidian_adapter_t, obsidian_mihomo_exec_t, obsidian_mihomo_t)"
+    ));
     assert!(te.contains("type obsidian_adapter_t"));
     assert!(te.contains("type obsidian_mihomo_t"));
     assert!(!te.contains("obsidian_engine"));
@@ -712,7 +716,11 @@ fn docs_and_code_use_only_mihomo_runtime() {
             rel
         );
         let legacy2 = ["meow", "-rs"].concat();
-        assert!(!lower.contains(&legacy2), "legacy runtime term remains in {}", rel);
+        assert!(
+            !lower.contains(&legacy2),
+            "legacy runtime term remains in {}",
+            rel
+        );
     }
     for rel in [
         "README.md",

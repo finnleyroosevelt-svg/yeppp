@@ -106,7 +106,8 @@ pub struct AdapterService {
 }
 
 fn json_from(body: &str) -> OpResult<Value> {
-    serde_json::from_str(body).map_err(|e| OpError::engine(format!("invalid controller JSON: {}", e)))
+    serde_json::from_str(body)
+        .map_err(|e| OpError::engine(format!("invalid controller JSON: {}", e)))
 }
 
 fn controller_error(status: u16, body: &str) -> String {
@@ -134,9 +135,7 @@ fn parse_port(v: &Value) -> u16 {
     if let Some(n) = v.as_u64() {
         return n as u16;
     }
-    v.as_str()
-        .and_then(|s| s.parse::<u16>().ok())
-        .unwrap_or(0)
+    v.as_str().and_then(|s| s.parse::<u16>().ok()).unwrap_or(0)
 }
 
 fn parse_usize(v: Option<&Value>) -> usize {
@@ -308,12 +307,9 @@ impl AdapterService {
 
     /// Validate and transactionally apply a profile. Caller must hold `mutation`.
     fn apply_profile_inner(&self, profile: &Profile) -> OpResult<()> {
-        let prepared: PreparedProfile = runtime::prepare_profile(
-            &profile.original_yaml,
-            &self.controller_socket,
-            TUN_FD,
-        )
-        .map_err(OpError::invalid)?;
+        let prepared: PreparedProfile =
+            runtime::prepare_profile(&profile.original_yaml, &self.controller_socket, TUN_FD)
+                .map_err(OpError::invalid)?;
         self.supervisor
             .validate_text(&prepared.runtime_yaml)
             .map_err(OpError::invalid)?;
@@ -327,15 +323,9 @@ impl AdapterService {
         }
         let _ = self.supervisor.stop();
         self.destroy_tun_state();
-        if let Err(e) = self
-            .supervisor
-            .write_config_atomic(&prepared.runtime_yaml)
-        {
+        if let Err(e) = self.supervisor.write_config_atomic(&prepared.runtime_yaml) {
             self.rollback_to(&prev_current);
-            return Err(OpError::internal(format!(
-                "write runtime config: {}",
-                e
-            )));
+            return Err(OpError::internal(format!("write runtime config: {}", e)));
         }
         let new_fd = match self.start_with_plan(&prepared.tun) {
             Ok(fd) => fd,
@@ -378,12 +368,8 @@ impl AdapterService {
             self.desired_running.store(false, Ordering::SeqCst);
             return;
         };
-        let prep = runtime::prepare_profile(
-            &prev.yaml,
-            &self.controller_socket,
-            TUN_FD,
-        )
-        .map_err(OpError::invalid);
+        let prep = runtime::prepare_profile(&prev.yaml, &self.controller_socket, TUN_FD)
+            .map_err(OpError::invalid);
         let lkg = self.supervisor.last_known_good_path();
         if Path::new(&lkg).exists() {
             let _ = self.supervisor.restore_config_file_from_lkg();
@@ -477,16 +463,14 @@ impl AdapterService {
                     prep.tun.auto_route,
                 ) {
                     Ok(fd) => {
-                        if let Err(e) = process::set_fd_nonblock(fd)
-                            .and_then(|_| process::set_fd_cloexec(fd))
+                        if let Err(e) =
+                            process::set_fd_nonblock(fd).and_then(|_| process::set_fd_cloexec(fd))
                         {
                             unsafe {
                                 libc::close(fd);
                             }
-                            let _ = helper_client::destroy_tun_at(
-                                &self.helper_socket,
-                                &prep.tun.name,
-                            );
+                            let _ =
+                                helper_client::destroy_tun_at(&self.helper_socket, &prep.tun.name);
                             self.set_last_error(Some(format!("TUN recovery descriptor: {}", e)));
                             return;
                         }
@@ -671,11 +655,7 @@ impl AdapterService {
                 return Err(e);
             }
         }
-        let upd_res = self
-            .profiles
-            .lock()
-            .unwrap()
-            .update_from_yaml(id, &yaml);
+        let upd_res = self.profiles.lock().unwrap().update_from_yaml(id, &yaml);
         if let Err(e) = upd_res {
             if is_active {
                 self.rollback_to(&prev_current);
@@ -698,17 +678,13 @@ impl AdapterService {
             self.stop_all();
             *self.current.lock().unwrap() = None;
         }
-        self.profiles
-            .lock()
-            .unwrap()
-            .delete(id)
-            .map_err(|e| {
-                if e.contains("not found") {
-                    OpError::not_found(e)
-                } else {
-                    OpError::internal(e)
-                }
-            })
+        self.profiles.lock().unwrap().delete(id).map_err(|e| {
+            if e.contains("not found") {
+                OpError::not_found(e)
+            } else {
+                OpError::internal(e)
+            }
+        })
     }
 
     fn network_start(&self) -> OpResult<()> {
@@ -795,7 +771,11 @@ impl AdapterService {
         let version = match self.controller.get_version() {
             Ok((200, body)) => json_from(&body)
                 .ok()
-                .and_then(|v| v.get("version").and_then(|x| x.as_str()).map(str::to_string))
+                .and_then(|v| {
+                    v.get("version")
+                        .and_then(|x| x.as_str())
+                        .map(str::to_string)
+                })
                 .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
             _ => env!("CARGO_PKG_VERSION").to_string(),
         };
@@ -859,7 +839,9 @@ impl AdapterService {
         controller_ok(status, &body)?;
         let root = json_from(&body)?;
         let Some(map) = root.get("proxies").and_then(|v| v.as_object()) else {
-            return Err(OpError::engine("controller /proxies response missing proxies map"));
+            return Err(OpError::engine(
+                "controller /proxies response missing proxies map",
+            ));
         };
         let meta = runtime::proxy_metadata(&self.current_yaml());
         let mut out = Vec::new();
@@ -906,12 +888,7 @@ impl AdapterService {
         controller_ok(status, &body)
     }
 
-    fn proxy_test(
-        &self,
-        group: bool,
-        name: &str,
-        url: Option<&str>,
-    ) -> OpResult<EngineResponse> {
+    fn proxy_test(&self, group: bool, name: &str, url: Option<&str>) -> OpResult<EngineResponse> {
         let target = url.unwrap_or("http://www.gstatic.com/generate_204");
         let res = if group {
             self.controller.group_delay(name, target, 5000)
@@ -990,10 +967,7 @@ impl AdapterService {
                 .and_then(|x| x.as_str())
                 .unwrap_or("unknown")
                 .to_ascii_lowercase(),
-            now: v
-                .get("now")
-                .and_then(|x| x.as_str())
-                .map(str::to_string),
+            now: v.get("now").and_then(|x| x.as_str()).map(str::to_string),
             proxies: v
                 .get("all")
                 .and_then(|x| x.as_array())
@@ -1045,7 +1019,9 @@ impl AdapterService {
         controller_ok(status, &body)?;
         let root = json_from(&body)?;
         let Some(seq) = root.get("rules").and_then(|v| v.as_array()) else {
-            return Err(OpError::engine("controller /rules response missing rules list"));
+            return Err(OpError::engine(
+                "controller /rules response missing rules list",
+            ));
         };
         Ok(seq
             .iter()
@@ -1235,10 +1211,7 @@ impl AdapterService {
             .get("destinationIP")
             .and_then(|v| v.as_str())
             .and_then(|s| s.parse::<IpAddr>().ok());
-        let dport = meta
-            .get("destinationPort")
-            .map(parse_port)
-            .unwrap_or(0);
+        let dport = meta.get("destinationPort").map(parse_port).unwrap_or(0);
         let chost = meta.get("host").and_then(|v| v.as_str()).unwrap_or("");
         if dip == Some(ip) && dport == port {
             return true;

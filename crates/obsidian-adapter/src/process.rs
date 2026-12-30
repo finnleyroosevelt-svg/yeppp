@@ -161,7 +161,7 @@ fn pre_exec_closure(
                 return Err(io::Error::last_os_error()); // PR_SET_NO_NEW_PRIVS
             }
             let _ = libc::prctl(4, 0, 0, 0, 0); // PR_SET_DUMPABLE
-            // PDEATHSIG is cleared on setuid/setgid transitions, so set it last.
+                                                // PDEATHSIG is cleared on setuid/setgid transitions, so set it last.
             if libc::prctl(1, libc::SIGTERM as libc::c_ulong, 0, 0, 0) != 0 {
                 return Err(io::Error::last_os_error()); // PR_SET_PDEATHSIG
             }
@@ -235,8 +235,7 @@ pub fn verify_tun_handoff(pid: u32, expected_name: &str) -> Result<(), String> {
     }
     // Also inspect the inherited descriptor directly via the parent's copy of
     // procfs. Opening /proc/pid/fd/N duplicates the open file description.
-    let path = CString::new(format!("/proc/{}/fd/{}", pid, TUN_FD))
-        .map_err(|e| e.to_string())?;
+    let path = CString::new(format!("/proc/{}/fd/{}", pid, TUN_FD)).map_err(|e| e.to_string())?;
     let dup = unsafe { libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
     if dup < 0 {
         return Err(format!(
@@ -389,10 +388,7 @@ impl MihomoSupervisor {
         let (ok, out) = self.validate_config_path(&candidate_s);
         let _ = fs::remove_file(&candidate);
         if !ok {
-            return Err(format!(
-                "invalid config: {}",
-                crate::redact::redact(&out)
-            ));
+            return Err(format!("invalid config: {}", crate::redact::redact(&out)));
         }
         Ok(())
     }
@@ -481,7 +477,10 @@ impl MihomoSupervisor {
         let (stdout, stderr) = match log {
             Some(f) => {
                 let f2 = f.try_clone().ok();
-                (Stdio::from(f), f2.map(Stdio::from).unwrap_or_else(Stdio::null))
+                (
+                    Stdio::from(f),
+                    f2.map(Stdio::from).unwrap_or_else(Stdio::null),
+                )
             }
             None => (Stdio::null(), Stdio::null()),
         };
@@ -518,7 +517,10 @@ impl MihomoSupervisor {
 
         if !self.verify_child_exe(pid) {
             let _ = self.stop();
-            let msg = format!("Mihomo executable identity verification failed for pid {}", pid);
+            let msg = format!(
+                "Mihomo executable identity verification failed for pid {}",
+                pid
+            );
             *self.last_error.lock().unwrap() = Some(msg.clone());
             return Err(msg);
         }
@@ -545,10 +547,8 @@ impl MihomoSupervisor {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if client.available() {
-                let _ = fs::set_permissions(
-                    &self.controller_socket,
-                    fs::Permissions::from_mode(0o600),
-                );
+                let _ =
+                    fs::set_permissions(&self.controller_socket, fs::Permissions::from_mode(0o600));
                 let dir_mode = fs::metadata(&self.runtime_dir)
                     .map(|m| m.permissions().mode() & 0o777)
                     .unwrap_or(0);

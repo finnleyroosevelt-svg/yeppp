@@ -81,7 +81,11 @@ fn create_tun_real(name: &str, mtu: u16, auto_route: bool) -> Result<i32, String
     let path = std::ffi::CString::new(TUN_DEV).map_err(|e| e.to_string())?;
     let fd = unsafe { libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
     if fd < 0 {
-        return Err(format!("open {}: {}", TUN_DEV, std::io::Error::last_os_error()));
+        return Err(format!(
+            "open {}: {}",
+            TUN_DEV,
+            std::io::Error::last_os_error()
+        ));
     }
     let mut ifr = [0u8; 40];
     ifr[..name.len()].copy_from_slice(name.as_bytes());
@@ -97,13 +101,23 @@ fn create_tun_real(name: &str, mtu: u16, auto_route: bool) -> Result<i32, String
         let mtu_s = mtu.to_string();
         ip_ok(&["link", "set", "dev", name, "mtu", mtu_s.as_str()])?;
         ip_ok(&["addr", "replace", "172.19.0.1/30", "dev", name])?;
-        ip_ok(&["-6", "addr", "replace", "fd00:6f62:7369::1/126", "dev", name, "nodad"])?;
+        ip_ok(&[
+            "-6",
+            "addr",
+            "replace",
+            "fd00:6f62:7369::1/126",
+            "dev",
+            name,
+            "nodad",
+        ])?;
         ip_ok(&["link", "set", "dev", name, "up"])?;
         if !auto_route {
             return Ok(());
         }
         ip_ok(&["route", "replace", "default", "dev", name, "table", "2022"])?;
-        ip_ok(&["-6", "route", "replace", "default", "dev", name, "table", "2022"])?;
+        ip_ok(&[
+            "-6", "route", "replace", "default", "dev", name, "table", "2022",
+        ])?;
         for family in [false, true] {
             let mut prefix: Vec<&str> = Vec::new();
             if family {
@@ -115,10 +129,21 @@ fn create_tun_real(name: &str, mtu: u16, auto_route: bool) -> Result<i32, String
                 ip_tolerant(&del, &["No such file", "not found"])?;
             }
             let mut mark = prefix.clone();
-            mark.extend_from_slice(&["rule", "add", "pref", "2022", "fwmark", "0x2022", "lookup", "main"]);
+            mark.extend_from_slice(&[
+                "rule", "add", "pref", "2022", "fwmark", "0x2022", "lookup", "main",
+            ]);
             ip_ok(&mark)?;
             let mut uid = prefix.clone();
-            uid.extend_from_slice(&["rule", "add", "pref", "2023", "uidrange", "65534-65534", "lookup", "main"]);
+            uid.extend_from_slice(&[
+                "rule",
+                "add",
+                "pref",
+                "2023",
+                "uidrange",
+                "65534-65534",
+                "lookup",
+                "main",
+            ]);
             ip_ok(&uid)?;
             let mut tun = prefix.clone();
             tun.extend_from_slice(&["rule", "add", "pref", "2024", "lookup", "2022"]);
@@ -135,7 +160,10 @@ fn create_tun_real(name: &str, mtu: u16, auto_route: bool) -> Result<i32, String
 }
 
 fn destroy_tun_real(name: &str) -> Result<(), String> {
-    let _ = ip_tolerant(&["link", "set", "dev", name, "down"], &["Cannot find device", "does not exist"]);
+    let _ = ip_tolerant(
+        &["link", "set", "dev", name, "down"],
+        &["Cannot find device", "does not exist"],
+    );
     for family in [false, true] {
         for pref in ["2022", "2023", "2024"] {
             let mut args: Vec<&str> = Vec::new();
@@ -164,10 +192,11 @@ fn spawn_real_helper(socket_path: &std::path::Path) {
             std::thread::spawn(move || {
                 use std::os::unix::io::AsRawFd;
                 loop {
-                    let (bytes, passed) = match obsidian_common::helper_io::recv_frame_fd(conn.as_raw_fd()) {
-                        Ok(v) => v,
-                        Err(_) => break,
-                    };
+                    let (bytes, passed) =
+                        match obsidian_common::helper_io::recv_frame_fd(conn.as_raw_fd()) {
+                            Ok(v) => v,
+                            Err(_) => break,
+                        };
                     if let Some(fd) = passed {
                         unsafe { libc::close(fd) };
                     }
@@ -175,35 +204,63 @@ fn spawn_real_helper(socket_path: &std::path::Path) {
                         break;
                     };
                     match req {
-                        HelperRequest::CreateTun { name, mtu, auto_route } => {
-                            match create_tun_real(&name, mtu, auto_route) {
-                                Ok(fd) => {
-                                    let out = serde_json::to_vec(&HelperResponse::Ok).unwrap();
-                                    let res = obsidian_common::helper_io::send_frame_fd(conn.as_raw_fd(), &out, Some(fd));
-                                    unsafe { libc::close(fd) };
-                                    if res.is_err() {
-                                        break;
-                                    }
-                                }
-                                Err(e) => {
-                                    let out = serde_json::to_vec(&HelperResponse::Error { message: e }).unwrap();
-                                    if obsidian_common::helper_io::send_frame_fd(conn.as_raw_fd(), &out, None).is_err() {
-                                        break;
-                                    }
+                        HelperRequest::CreateTun {
+                            name,
+                            mtu,
+                            auto_route,
+                        } => match create_tun_real(&name, mtu, auto_route) {
+                            Ok(fd) => {
+                                let out = serde_json::to_vec(&HelperResponse::Ok).unwrap();
+                                let res = obsidian_common::helper_io::send_frame_fd(
+                                    conn.as_raw_fd(),
+                                    &out,
+                                    Some(fd),
+                                );
+                                unsafe { libc::close(fd) };
+                                if res.is_err() {
+                                    break;
                                 }
                             }
-                        }
+                            Err(e) => {
+                                let out = serde_json::to_vec(&HelperResponse::Error { message: e })
+                                    .unwrap();
+                                if obsidian_common::helper_io::send_frame_fd(
+                                    conn.as_raw_fd(),
+                                    &out,
+                                    None,
+                                )
+                                .is_err()
+                                {
+                                    break;
+                                }
+                            }
+                        },
                         HelperRequest::DestroyTun { name } => {
                             let _ = destroy_tun_real(&name);
                             let out = serde_json::to_vec(&HelperResponse::Ok).unwrap();
-                            if obsidian_common::helper_io::send_frame_fd(conn.as_raw_fd(), &out, None).is_err() {
+                            if obsidian_common::helper_io::send_frame_fd(
+                                conn.as_raw_fd(),
+                                &out,
+                                None,
+                            )
+                            .is_err()
+                            {
                                 break;
                             }
                         }
                         HelperRequest::Authorize { .. } | HelperRequest::AuthorizeTun { .. } => {
-                            let resp = HelperResponse::Authorized { allowed: true, reason: "test".into() };
+                            let resp = HelperResponse::Authorized {
+                                allowed: true,
+                                reason: "test".into(),
+                            };
                             let out = serde_json::to_vec(&resp).unwrap();
-                            if obsidian_common::helper_io::send_frame_fd(conn.as_raw_fd(), &out, None).is_err() {
+                            if obsidian_common::helper_io::send_frame_fd(
+                                conn.as_raw_fd(),
+                                &out,
+                                None,
+                            )
+                            .is_err()
+                            {
                                 break;
                             }
                         }
@@ -214,12 +271,7 @@ fn spawn_real_helper(socket_path: &std::path::Path) {
     });
 }
 
-fn tls_in_profile_yaml(
-    proxy_block: &str,
-    rules: &str,
-    device: &str,
-    dns_port: u16,
-) -> String {
+fn tls_in_profile_yaml(proxy_block: &str, rules: &str, device: &str, dns_port: u16) -> String {
     format!(
         "mixed-port: 0\nallow-lan: false\nipv6: true\nmode: rule\nlog-level: warning\ndns:\n  enable: true\n  ipv6: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  fake-ip-range6: fc00::/18\n  default-nameserver:\n    - 127.0.0.1:{dns_port}\n  nameserver:\n    - 127.0.0.1:{dns_port}\nproxies:\n{proxy_block}proxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n      - ss-a\n      - vl-a\n      - vm-a\n      - DIRECT\nrules:\n{rules}tun:\n  enable: true\n  stack: gvisor\n  auto-route: true\n  auto-redirect: false\n  device: {device}\n  mtu: 1500\n"
     )
@@ -232,7 +284,11 @@ fn tun_client_helper() {
     };
     let spec: serde_json::Value = serde_json::from_str(&spec_raw).expect("spec json");
     let domain = spec["domain"].as_str().expect("domain").to_string();
-    let dns_server: SocketAddr = spec["dns_server"].as_str().expect("dns").parse().expect("dns addr");
+    let dns_server: SocketAddr = spec["dns_server"]
+        .as_str()
+        .expect("dns")
+        .parse()
+        .expect("dns addr");
     let tcp_port = spec["tcp_port"].as_u64().expect("tcp port") as u16;
     let udp_port = spec["udp_port"].as_u64().expect("udp port") as u16;
     let tag = spec["tag"].as_str().expect("tag");
@@ -247,8 +303,16 @@ fn tun_client_helper() {
     let mut buf = [0u8; 4096];
     let (n, _) = sock.recv_from(&mut buf).expect("recv DNS answer");
     let ips = parse_dns_answers(&buf[..n]);
-    let v4 = ips.iter().find(|ip| ip.is_ipv4()).copied().expect("A answer through TUN DNS hijack");
-    assert!(matches!(v4, IpAddr::V4(v) if v.octets()[0] == 198 && v.octets()[1] == 18), "unexpected fake-ip: {}", v4);
+    let v4 = ips
+        .iter()
+        .find(|ip| ip.is_ipv4())
+        .copied()
+        .expect("A answer through TUN DNS hijack");
+    assert!(
+        matches!(v4, IpAddr::V4(v) if v.octets()[0] == 198 && v.octets()[1] == 18),
+        "unexpected fake-ip: {}",
+        v4
+    );
     // IPv4 TCP echo through proxy
     let tcp_payload = format!("tun-{}-tcp", tag);
     let mut stream = std::net::TcpStream::connect_timeout(&SocketAddr::new(v4, tcp_port), deadline)
@@ -265,7 +329,8 @@ fn tun_client_helper() {
     let udp_payload = format!("tun-{}-udp", tag);
     let us = std::net::UdpSocket::bind("0.0.0.0:0").expect("UDP client bind");
     us.set_read_timeout(Some(deadline)).ok();
-    us.send_to(udp_payload.as_bytes(), SocketAddr::new(v4, udp_port)).expect("UDP send");
+    us.send_to(udp_payload.as_bytes(), SocketAddr::new(v4, udp_port))
+        .expect("UDP send");
     let mut ubuf = [0u8; 2048];
     let (un, _) = us.recv_from(&mut ubuf).expect("UDP recv echo");
     assert_eq!(&ubuf[..un], udp_payload.as_bytes(), "UDP echo mismatch");
@@ -313,7 +378,9 @@ fn run_client(domain: &str, tcp_port: u16, udp_port: u16, tag: &str) -> Result<(
 }
 
 fn shell_has_rule() -> bool {
-    let out = std::process::Command::new("ip").args(["rule", "show"]).output();
+    let out = std::process::Command::new("ip")
+        .args(["rule", "show"])
+        .output();
     out.map(|o| {
         String::from_utf8_lossy(&o.stdout)
             .lines()
@@ -393,11 +460,24 @@ async fn mihomo_tun_real_traffic_dns_rules_and_cleanup() {
         EngineResponse::Profile(p) => p,
         other => panic!("import tun profile: {:?}", other),
     };
-    match service.handle(EngineRequest::ProfileValidate { content: yaml.clone() }).await {
-        EngineResponse::Validation { valid, message } => assert!(valid, "TUN profile validation: {}", message),
+    match service
+        .handle(EngineRequest::ProfileValidate {
+            content: yaml.clone(),
+        })
+        .await
+    {
+        EngineResponse::Validation { valid, message } => {
+            assert!(valid, "TUN profile validation: {}", message)
+        }
         other => panic!("validate: {:?}", other),
     }
-    support::expect_ok(service.handle(EngineRequest::ProfileUse { id: imported.id.clone() }).await);
+    support::expect_ok(
+        service
+            .handle(EngineRequest::ProfileUse {
+                id: imported.id.clone(),
+            })
+            .await,
+    );
     // TUN status and handoff state
     match service.handle(EngineRequest::TunStatus).await {
         EngineResponse::Tun(t) => {
@@ -439,8 +519,16 @@ async fn mihomo_tun_real_traffic_dns_rules_and_cleanup() {
             "{}: proxy server did not observe UDP target",
             tag
         );
-        assert!(server.accepted.load(Ordering::SeqCst) >= 1, "{}: no TCP accepted", tag);
-        assert!(server.datagrams.load(Ordering::SeqCst) >= 1, "{}: no UDP datagram", tag);
+        assert!(
+            server.accepted.load(Ordering::SeqCst) >= 1,
+            "{}: no TCP accepted",
+            tag
+        );
+        assert!(
+            server.datagrams.load(Ordering::SeqCst) >= 1,
+            "{}: no UDP datagram",
+            tag
+        );
     }
     // Actual routing probe through TUN reports the real rule/proxy path.
     match service
@@ -455,7 +543,11 @@ async fn mihomo_tun_real_traffic_dns_rules_and_cleanup() {
                 "unexpected routing decision: {}",
                 decision
             );
-            assert!(decision.contains("vm-a"), "proxy chain missing vm-a: {}", decision);
+            assert!(
+                decision.contains("vm-a"),
+                "proxy chain missing vm-a: {}",
+                decision
+            );
         }
         other => panic!("routing test: {:?}", other),
     }
@@ -475,7 +567,11 @@ async fn mihomo_tun_real_traffic_dns_rules_and_cleanup() {
         EngineResponse::Profile(p) => p,
         other => panic!("import second: {:?}", other),
     };
-    support::expect_ok(service.handle(EngineRequest::ProfileUse { id: p2.id.clone() }).await);
+    support::expect_ok(
+        service
+            .handle(EngineRequest::ProfileUse { id: p2.id.clone() })
+            .await,
+    );
     assert!(interface_exists(device));
     // Shutdown must destroy interface, routes and rules.
     service.shutdown();

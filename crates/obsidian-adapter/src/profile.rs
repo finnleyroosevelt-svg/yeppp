@@ -39,7 +39,8 @@ impl Profile {
             return Err("profile name must not be empty".into());
         }
         // Structural validation first; the manager also runs `mihomo -t`.
-        let _ = runtime::prepare_profile(yaml, "/run/obsidian/mihomo/mihomo.sock", runtime::TUN_FD)?;
+        let _ =
+            runtime::prepare_profile(yaml, "/run/obsidian/mihomo/mihomo.sock", runtime::TUN_FD)?;
         Ok(Self {
             id: Uuid::new_v4().to_string(),
             name: name.to_string(),
@@ -156,11 +157,8 @@ impl ProfileManager {
     /// Structural validation plus authoritative `mihomo -t` validation of the
     /// generated runtime configuration. No stored state is changed.
     pub fn validate_yaml(&self, yaml: &str) -> Result<(), String> {
-        let prepared = runtime::prepare_profile(
-            yaml,
-            "/run/obsidian/mihomo/mihomo.sock",
-            runtime::TUN_FD,
-        )?;
+        let prepared =
+            runtime::prepare_profile(yaml, "/run/obsidian/mihomo/mihomo.sock", runtime::TUN_FD)?;
         let dir = tempfile::Builder::new()
             .prefix("obsidian-adapter-validate-")
             .tempdir()
@@ -176,8 +174,7 @@ impl ProfileManager {
             f.write_all(prepared.runtime_yaml.as_bytes())
                 .map_err(|e| format!("validation config: {}", e))?;
         }
-        let (ok, out) =
-            MihomoConfig::validate_in_home(&self.mihomo_bin, &path, Some(dir.path()));
+        let (ok, out) = MihomoConfig::validate_in_home(&self.mihomo_bin, &path, Some(dir.path()));
         if !ok {
             return Err(format!("Mihomo rejected profile: {}", redact(&out)));
         }

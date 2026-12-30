@@ -291,7 +291,10 @@ fn build_dns(profile_dns: Option<&Value>) -> Result<(Mapping, DnsSummary), Strin
     } else {
         // Mihomo's parser requires at least one entry even when DNS is off.
         // Loopback is never used because the resolver is disabled.
-        dns.insert(s("default-nameserver"), Value::Sequence(vec![s("127.0.0.1")]));
+        dns.insert(
+            s("default-nameserver"),
+            Value::Sequence(vec![s("127.0.0.1")]),
+        );
     }
     for key in [
         "nameserver",
@@ -352,7 +355,9 @@ fn build_tun(profile_tun: Option<&Value>, dns_enabled: bool) -> Result<(Mapping,
         );
     }
     if bool_value(&tun, "gso")?.unwrap_or(false) {
-        return Err("tun.gso=true is unsupported: helper-created TUN descriptors use no offload".into());
+        return Err(
+            "tun.gso=true is unsupported: helper-created TUN descriptors use no offload".into(),
+        );
     }
     let stack = non_empty_str(&tun, "stack")?
         .unwrap_or_else(|| "gvisor".to_string())
@@ -406,7 +411,10 @@ fn build_tun(profile_tun: Option<&Value>, dns_enabled: bool) -> Result<(Mapping,
     tun.insert(s("auto-redirect"), b(false));
     tun.insert(s("auto-detect-interface"), b(false));
     tun.insert(s("gso"), b(false));
-    tun.insert(s("file-descriptor"), n(if enabled { TUN_FD as u64 } else { 0 }));
+    tun.insert(
+        s("file-descriptor"),
+        n(if enabled { TUN_FD as u64 } else { 0 }),
+    );
     tun.insert(s("dns-mode"), s("disabled"));
     tun.insert(s("mtu"), n(mtu_i as u64));
     if !dns_hijack_present {
@@ -457,7 +465,13 @@ pub fn prepare_profile(
             ));
         }
     }
-    for key in ["mixed-port", "port", "socks-port", "redir-port", "tproxy-port"] {
+    for key in [
+        "mixed-port",
+        "port",
+        "socks-port",
+        "redir-port",
+        "tproxy-port",
+    ] {
         if let Some(v) = int_value(root, key)? {
             if v != 0 {
                 return Err(format!(
@@ -511,13 +525,19 @@ pub fn prepare_profile(
     }
     if let Some(geo) = bool_value(root, "geo-auto-update")? {
         if geo {
-            return Err("geo-auto-update=true is unsupported: update databases with the package manager".into());
+            return Err(
+                "geo-auto-update=true is unsupported: update databases with the package manager"
+                    .into(),
+            );
         }
     }
     validate_providers(root)?;
 
     let (dns_map, dns_summary) = build_dns(root.get(Value::String("dns".to_string())))?;
-    let (tun_map, tun_plan) = build_tun(root.get(Value::String("tun".to_string())), dns_summary.enable)?;
+    let (tun_map, tun_plan) = build_tun(
+        root.get(Value::String("tun".to_string())),
+        dns_summary.enable,
+    )?;
 
     let summary = ProfileSummary {
         proxies_count: root
@@ -601,8 +621,7 @@ pub fn prepare_profile(
 }
 
 pub fn profile_summary(yaml: &str) -> Result<ProfileSummary, String> {
-    let parsed: Value =
-        serde_yaml::from_str(yaml).map_err(|e| format!("invalid YAML: {}", e))?;
+    let parsed: Value = serde_yaml::from_str(yaml).map_err(|e| format!("invalid YAML: {}", e))?;
     let root = mapping(&parsed, "profile root")?;
     Ok(ProfileSummary {
         proxies_count: root
@@ -624,8 +643,7 @@ pub fn profile_summary(yaml: &str) -> Result<ProfileSummary, String> {
 }
 
 pub fn dns_summary(yaml: &str) -> Result<DnsSummary, String> {
-    let parsed: Value =
-        serde_yaml::from_str(yaml).map_err(|e| format!("invalid YAML: {}", e))?;
+    let parsed: Value = serde_yaml::from_str(yaml).map_err(|e| format!("invalid YAML: {}", e))?;
     let root = mapping(&parsed, "profile root")?;
     let Some(dns) = root.get(Value::String("dns".to_string())) else {
         return Ok(DnsSummary::default());

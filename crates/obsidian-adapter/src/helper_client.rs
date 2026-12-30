@@ -24,8 +24,8 @@ fn helper_path() -> &'static str {
 
 fn call_at(path: &str, req: &HelperRequest) -> Result<(HelperResponse, Option<RawFd>), String> {
     let payload = serde_json::to_vec(req).map_err(|e| e.to_string())?;
-    let stream = UnixStream::connect(path)
-        .map_err(|e| format!("privileged helper unavailable: {}", e))?;
+    let stream =
+        UnixStream::connect(path).map_err(|e| format!("privileged helper unavailable: {}", e))?;
     stream.set_read_timeout(Some(Duration::from_secs(15))).ok();
     stream.set_write_timeout(Some(Duration::from_secs(5))).ok();
     let fd = stream.into_raw_fd();
