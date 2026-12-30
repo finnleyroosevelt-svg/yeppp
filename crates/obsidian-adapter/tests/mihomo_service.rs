@@ -288,7 +288,11 @@ async fn validation_security_privacy_and_controller_operations() {
             message,
             ..
         } => {
-            assert!(healthy, "group delay test should be healthy via DIRECT: {}", message);
+            assert!(
+                healthy,
+                "group delay test should be healthy via DIRECT: {}",
+                message
+            );
             assert!(latency_ms.is_some());
         }
         other => panic!("group delay: {:?}", other),

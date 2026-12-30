@@ -848,7 +848,7 @@ impl AdapterService {
             let mut best: Option<(String, u64)> = None;
             if let Some(map) = root.as_object() {
                 for (proxy, delay) in map {
-                    if let Some(d) = delay.as_u64() {
+                    if let Some(d) = delay.as_u64().filter(|d| *d > 0) {
                         if best.as_ref().map(|(_, bd)| d < *bd).unwrap_or(true) {
                             best = Some((proxy.clone(), d));
                         }

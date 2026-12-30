@@ -239,7 +239,7 @@ pub fn verify_tun_handoff(pid: u32, expected_name: &str) -> Result<(), String> {
     // bound (checked before spawn). Verify the bound interface exists here.
     validate_tun_name(expected_name)?;
     let iface = format!("/sys/class/net/{}", expected_name);
-    if !fs::metadata(&iface).map(|m| m.is_dir()).unwrap_or(false) {
+    if !fs::metadata(&iface).is_ok_and(|m| m.is_dir()) {
         return Err(format!(
             "expected TUN interface {} is not present after handoff",
             expected_name
