@@ -140,7 +140,7 @@ async fn batch2_invalid_yaml_fails_validation() {
 async fn batch2_missing_asset_fails_validation() {
     let bin = ensure_mihomo();
     let dir = tempdir().unwrap();
-    let (sup, config_path, socket_path, _rd) = make_supervisor(&bin, &dir);
+    let (_sup, config_path, socket_path, _rd) = make_supervisor(&bin, &dir);
     let yaml = format!(
         "external-controller-unix: {}\nmixed-port: 0\nmode: rule\nrule-providers:\n  missing:\n    type: file\n    behavior: classical\n    path: /nonexistent/path.yaml\nrules:\n  - RULE-SET,missing,REJECT\n",
         socket_path.to_string_lossy()
