@@ -233,23 +233,16 @@ pub fn verify_tun_handoff(pid: u32, expected_name: &str) -> Result<(), String> {
             tun_links
         ));
     }
-    // Also inspect the inherited descriptor directly via the parent's copy of
-    // procfs. Opening /proc/pid/fd/N duplicates the open file description.
-    let path = CString::new(format!("/proc/{}/fd/{}", pid, TUN_FD)).map_err(|e| e.to_string())?;
-    let dup = unsafe { libc::open(path.as_ptr(), libc::O_RDWR | libc::O_CLOEXEC) };
-    if dup < 0 {
+    // Do not reopen /proc/pid/fd/N and call TUNGETIFF on it: that open creates
+    // a fresh /dev/net/tun handle with no bound interface, so TUNGETIFF fails
+    // with EBADFD. TUNGETIFF is only valid on the descriptor that TUNSETIFF
+    // bound (checked before spawn). Verify the bound interface exists here.
+    validate_tun_name(expected_name)?;
+    let iface = format!("/sys/class/net/{}", expected_name);
+    if !fs::metadata(&iface).map(|m| m.is_dir()).unwrap_or(false) {
         return Err(format!(
-            "cannot inspect inherited TUN descriptor: {}",
-            io::Error::last_os_error()
-        ));
-    }
-    let name = tun_name_from_fd(dup);
-    unsafe { libc::close(dup) };
-    let name = name?;
-    if name != expected_name {
-        return Err(format!(
-            "inherited TUN name mismatch: expected {}, got {}",
-            expected_name, name
+            "expected TUN interface {} is not present after handoff",
+            expected_name
         ));
     }
     Ok(())

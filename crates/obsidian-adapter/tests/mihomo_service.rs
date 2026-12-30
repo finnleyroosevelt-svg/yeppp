@@ -276,8 +276,8 @@ async fn validation_security_privacy_and_controller_operations() {
     let delay_url = format!("http://{}/", http_addr);
     match h
         .service
-        .handle(EngineRequest::ProxyTest {
-            proxy: "PROXY".into(),
+        .handle(EngineRequest::ProxyGroupTest {
+            group: "PROXY".into(),
             url: Some(delay_url.clone()),
         })
         .await
@@ -285,9 +285,10 @@ async fn validation_security_privacy_and_controller_operations() {
         EngineResponse::ProxyTest {
             healthy,
             latency_ms,
+            message,
             ..
         } => {
-            assert!(healthy, "group delay test should be healthy via DIRECT");
+            assert!(healthy, "group delay test should be healthy via DIRECT: {}", message);
             assert!(latency_ms.is_some());
         }
         other => panic!("group delay: {:?}", other),
