@@ -1,9 +1,9 @@
-//! Narrow privileged helper server used by the unprivileged networking engine.
+//! Narrow privileged helper server used by the unprivileged networking adapter.
 //!
 //! The daemon (with CAP_NET_ADMIN) creates the TUN device and routing policy
 //! on request and passes only the TUN file descriptor back via SCM_RIGHTS. It
 //! also answers fail-closed authorization queries for inbound proxied
-//! connections and TUN-forwarded destinations. Only the exact engine child
+//! connections and TUN-forwarded destinations. Only the exact adapter child
 //! process (verified with SO_PEERCRED, procfs parent/uid/exe checks and the
 //! kernel socket table) may call this socket.
 
@@ -20,10 +20,11 @@ use std::time::Duration;
 use tracing::{error, warn};
 
 pub const HELPER_SOCKET_PATH: &str = "/run/obsidian/helper.sock";
-static TRUSTED_ENGINE_PATH: OnceLock<String> = OnceLock::new();
-static TRUSTED_ENGINE_IDENT: OnceLock<(u64, u64)> = OnceLock::new();
+static TRUSTED_ADAPTER_PATH: OnceLock<String> = OnceLock::new();
+static TRUSTED_ADAPTER_IDENT: OnceLock<(u64, u64)> = OnceLock::new();
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 static ACTIVE_HELPER_CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
+static ACTIVE_TUN_NAME: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 const MAX_HELPER_CONNECTIONS: usize = 64;
 const TUN_DEV: &str = "/dev/net/tun";
 const IFF_TUN: u16 = 0x0001;
@@ -35,14 +36,14 @@ const TUN_TABLE: &str = "2022";
 pub fn spawn_helper(
     core: Arc<DaemonCore>,
     socket_path: &str,
-    trusted_engine_path: &str,
+    trusted_adapter_path: &str,
 ) -> io::Result<std::thread::JoinHandle<()>> {
-    let _ = TRUSTED_ENGINE_PATH.set(trusted_engine_path.to_string());
+    let _ = TRUSTED_ADAPTER_PATH.set(trusted_adapter_path.to_string());
     // Capture the trusted engine's kernel file identity (device + inode) at
     // registration time so verification does not depend on a path string.
-    if let Ok(meta) = std::fs::metadata(trusted_engine_path) {
+    if let Ok(meta) = std::fs::metadata(trusted_adapter_path) {
         use std::os::unix::fs::MetadataExt;
-        let _ = TRUSTED_ENGINE_IDENT.set((meta.dev(), meta.ino()));
+        let _ = TRUSTED_ADAPTER_IDENT.set((meta.dev(), meta.ino()));
     }
     let _ = std::fs::remove_file(socket_path);
     if let Some(parent) = std::path::Path::new(socket_path).parent() {
@@ -152,7 +153,7 @@ fn proc_has_socket_inode(pid: u32, inode: u64) -> bool {
     false
 }
 
-fn verify_engine_caller(pid: u32, daemon_uid: u32) -> bool {
+fn verify_adapter_caller(pid: u32, daemon_uid: u32) -> bool {
     if pid == 0 || proc_owner_uid(pid) != Some(daemon_uid) {
         return false;
     }
@@ -160,11 +161,11 @@ fn verify_engine_caller(pid: u32, daemon_uid: u32) -> bool {
     if proc_ppid(pid) != Some(std::process::id()) {
         return false;
     }
-    // The executable must be the trusted obsidian-engine binary, not merely
+    // The executable must be the trusted obsidian-adapter binary, not merely
     // a process that renamed itself. Compare the kernel file identity
     // (device + inode) captured at registration, and use the canonical path
     // only as a secondary check. Fail closed if no identity was registered.
-    let Some((trusted_dev, trusted_ino)) = TRUSTED_ENGINE_IDENT.get() else {
+    let Some((trusted_dev, trusted_ino)) = TRUSTED_ADAPTER_IDENT.get() else {
         return false;
     };
     let Ok(file) = std::fs::File::open(format!("/proc/{}/exe", pid)) else {
@@ -177,7 +178,7 @@ fn verify_engine_caller(pid: u32, daemon_uid: u32) -> bool {
     if meta.dev() != *trusted_dev || meta.ino() != *trusted_ino {
         return false;
     }
-    if let Some(trusted) = TRUSTED_ENGINE_PATH.get() {
+    if let Some(trusted) = TRUSTED_ADAPTER_PATH.get() {
         if let Ok(path) = std::fs::read_link(format!("/proc/{}/exe", pid)) {
             let observed = path
                 .to_string_lossy()
@@ -361,8 +362,8 @@ fn handle_conn(stream: UnixStream, core: Arc<DaemonCore>) -> io::Result<()> {
     let (uid, pid) = peer_creds(&stream)
         .ok_or_else(|| io::Error::new(io::ErrorKind::PermissionDenied, "no peer credentials"))?;
     let daemon_uid = unsafe { libc::geteuid() };
-    let engine_pid = core.engine.child_pid();
-    if uid != daemon_uid || engine_pid != Some(pid) || !verify_engine_caller(pid, daemon_uid) {
+    let adapter_pid = core.engine.child_pid();
+    if uid != daemon_uid || adapter_pid != Some(pid) || !verify_adapter_caller(pid, daemon_uid) {
         let resp = HelperResponse::Error {
             message: "helper caller not authorized".into(),
         };
@@ -494,6 +495,8 @@ fn validate_ifname(name: &str) -> Result<(), String> {
 
 fn create_tun(name: &str, mtu: u16, auto_route: bool) -> Result<RawFd, String> {
     validate_ifname(name)?;
+    // Remove any stale rules/routes from an earlier crashed adapter instance.
+    let _ = destroy_tun_routes(name);
     if mtu < 576 {
         return Err("invalid tun mtu (must be >= 576)".into());
     }
@@ -573,11 +576,27 @@ fn create_tun(name: &str, mtu: u16, auto_route: bool) -> Result<RawFd, String> {
         unsafe { libc::close(fd) };
         return Err(e);
     }
+    *ACTIVE_TUN_NAME.lock().unwrap() = Some(name.to_string());
     Ok(fd)
+}
+
+/// Remove stale TUN routing/firewall policy left by a crashed adapter. Called
+/// by the daemon before restarting the adapter and during daemon shutdown.
+pub fn cleanup_active_tun() {
+    let name = ACTIVE_TUN_NAME.lock().unwrap().take();
+    if let Some(n) = name {
+        let _ = destroy_tun_routes(&n);
+    }
 }
 
 fn destroy_tun_routes(name: &str) -> Result<(), String> {
     validate_ifname(name)?;
+    {
+        let mut active = ACTIVE_TUN_NAME.lock().unwrap();
+        if active.as_deref() == Some(name) {
+            *active = None;
+        }
+    }
     let mut first_err: Option<String> = None;
     for family in [false, true] {
         for pref in ["2022", "2023", "2024"] {

@@ -1,7 +1,8 @@
 use std::io;
 
 /// Drop all capabilities, set no_new_privs, non-dumpable, parent-death signal.
-/// Mirrors obsidian-engine hardening. Returns Ok on success.
+/// The adapter itself is started by the daemon with cleared capabilities; this
+/// is defense in depth and refuses to run when started as root.
 pub fn harden_current_process(parent_pid: u32) -> io::Result<()> {
     unsafe {
         if libc::prctl(1, libc::SIGTERM as libc::c_ulong, 0, 0, 0) != 0 {
@@ -13,9 +14,9 @@ pub fn harden_current_process(parent_pid: u32) -> io::Result<()> {
         if libc::prctl(4, 0, 0, 0, 0) != 0 {
             return Err(io::Error::last_os_error());
         }
-        const PR_CAP_AMBIENT: libc::c_int = 47;
-        const PR_CAP_AMBIENT_CLEAR_ALL: libc::c_int = 4;
-        let _ = libc::prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0);
+        if libc::prctl(47, 4, 0, 0, 0) != 0 {
+            return Err(io::Error::last_os_error());
+        }
         #[repr(C)]
         struct CapHeader {
             version: u32,
@@ -37,12 +38,12 @@ pub fn harden_current_process(parent_pid: u32) -> io::Result<()> {
             permitted: 0,
             inheritable: 0,
         }; 2];
-        let _ = libc::syscall(libc::SYS_capset, &header as *const CapHeader, data.as_ptr());
-        const PR_SET_NO_NEW_PRIVS: libc::c_int = 38;
-        if libc::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
+        if libc::syscall(libc::SYS_capset, &header as *const CapHeader, data.as_ptr()) != 0 {
             return Err(io::Error::last_os_error());
         }
-        // verify
+        if libc::prctl(38, 1, 0, 0, 0) != 0 {
+            return Err(io::Error::last_os_error());
+        }
         let mut flat = [CapData {
             effective: 0,
             permitted: 0,

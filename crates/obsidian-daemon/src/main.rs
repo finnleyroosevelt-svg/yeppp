@@ -17,11 +17,13 @@ struct Args {
     #[arg(long)]
     data: Option<PathBuf>,
     #[arg(long)]
-    engine_bin: Option<String>,
+    adapter_bin: Option<String>,
     #[arg(long)]
-    engine_socket: Option<String>,
+    adapter_socket: Option<String>,
     #[arg(long)]
-    engine_data: Option<PathBuf>,
+    adapter_data: Option<PathBuf>,
+    #[arg(long)]
+    mihomo_bin: Option<String>,
     #[arg(long)]
     bpf_object: Option<String>,
     #[arg(long)]
@@ -87,18 +89,22 @@ async fn main() -> anyhow::Result<()> {
         .data
         .or(file_cfg.data)
         .unwrap_or_else(|| PathBuf::from("/var/lib/obsidian/obsidian.db"));
-    let engine_bin = args
-        .engine_bin
-        .or(file_cfg.engine_bin)
-        .unwrap_or_else(|| "/usr/bin/obsidian-engine".to_string());
-    let engine_socket = args
-        .engine_socket
-        .or(file_cfg.engine_socket)
-        .unwrap_or_else(|| "/run/obsidian/engine.sock".to_string());
-    let engine_data = args
-        .engine_data
-        .or(file_cfg.engine_data)
-        .unwrap_or_else(|| PathBuf::from("/var/lib/obsidian/engine"));
+    let adapter_bin = args
+        .adapter_bin
+        .or(file_cfg.adapter_bin)
+        .unwrap_or_else(|| "/usr/bin/obsidian-adapter".to_string());
+    let adapter_socket = args
+        .adapter_socket
+        .or(file_cfg.adapter_socket)
+        .unwrap_or_else(|| "/run/obsidian/adapter.sock".to_string());
+    let adapter_data = args
+        .adapter_data
+        .or(file_cfg.adapter_data)
+        .unwrap_or_else(|| PathBuf::from("/var/lib/obsidian/adapter"));
+    let mihomo_bin = args
+        .mihomo_bin
+        .or(file_cfg.mihomo_bin)
+        .unwrap_or_else(|| "/usr/libexec/obsidian/mihomo".to_string());
     let bpf_object = args
         .bpf_object
         .or(file_cfg.bpf_object)
@@ -121,9 +127,10 @@ async fn main() -> anyhow::Result<()> {
     info!("starting obsidiand");
     let storage = Storage::open(&data_path).map_err(|e| anyhow!("storage open failed: {}", e))?;
     let engine = EngineSupervisor::new(
-        engine_bin.clone(),
-        engine_socket.clone(),
-        engine_data.display().to_string(),
+        adapter_bin.clone(),
+        adapter_socket.clone(),
+        adapter_data.display().to_string(),
+        mihomo_bin.clone(),
     );
     let core = Arc::new(
         DaemonCore::new(storage, socket_path.clone(), engine)
@@ -136,9 +143,10 @@ async fn main() -> anyhow::Result<()> {
     if let Ok(self_exe) = std::env::current_exe() {
         core.register_trusted_executable(&self_exe.display().to_string());
     }
-    core.register_trusted_executable(&engine_bin);
+    core.register_trusted_executable(&adapter_bin);
+    core.register_trusted_executable(&mihomo_bin);
     core.set_config_summary(format!(
-        "config_file={}\nsocket={}\ndata={}\nlog_level={}\nfirewall.default_deny={}\nfirewall.ipv6={}\nidentity.resolve_sha256={}\nengine_socket={}\nengine_binary={}\nbpf_object={}",
+        "config_file={}\nsocket={}\ndata={}\nlog_level={}\nfirewall.default_deny={}\nfirewall.ipv6={}\nidentity.resolve_sha256={}\nadapter_socket={}\nadapter_binary={}\nmihomo_binary={}\nbpf_object={}",
         args.config.display(),
         socket_path,
         data_path.display(),
@@ -146,8 +154,9 @@ async fn main() -> anyhow::Result<()> {
         default_deny,
         ipv6_enabled,
         resolve_sha256,
-        engine_socket,
-        engine_bin,
+        adapter_socket,
+        adapter_bin,
+        mihomo_bin,
         bpf_object,
     ));
 
@@ -177,18 +186,17 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
-    // 3. The narrow privileged helper MUST start before the engine so engine
-    // startup profile apply can create a TUN and authorize traffic. Failure is
-    // fatal: without it the engine cannot authenticate inbound/TUN traffic.
+    // 3. The narrow privileged helper MUST start before the adapter so adapter
+    // startup profile apply can create a TUN. Failure is fatal.
     let helper_path = obsidian_core::helper::HELPER_SOCKET_PATH.to_string();
-    obsidian_core::helper::spawn_helper(core.clone(), &helper_path, &engine_bin)
+    obsidian_core::helper::spawn_helper(core.clone(), &helper_path, &adapter_bin)
         .map_err(|e| anyhow!("privileged helper failed to start (fail closed): {}", e))?;
 
-    // 4. Start the unprivileged native engine only after enforcement and
-    // helper authentication are ready. Failure to start does not grant
+    // 4. Start the unprivileged adapter (which supervises Mihomo) only after
+    // enforcement and helper authentication are ready. Failure does not grant
     // traffic; the admin can retry with `obsidianctl network start`.
     if let Err(e) = core.engine.start() {
-        error!("failed to start native engine: {}", e);
+        error!("failed to start networking adapter: {}", e);
     }
 
     // Periodic maintenance: pending/rule expiry and engine crash recovery.
@@ -211,9 +219,9 @@ async fn main() -> anyhow::Result<()> {
         loop {
             interval.tick().await;
             match core_mon.engine.check_and_recover() {
-                Ok(true) => warn!("native engine was restarted after an unexpected exit"),
+                Ok(true) => warn!("networking adapter was restarted after an unexpected exit"),
                 Ok(false) => {}
-                Err(e) => error!("native engine recovery failed: {}", e),
+                Err(e) => error!("networking adapter recovery failed: {}", e),
             }
         }
     });
@@ -237,6 +245,7 @@ async fn main() -> anyhow::Result<()> {
 
     info!("shutting down");
     let _ = core.engine.stop();
+    obsidian_core::helper::cleanup_active_tun();
     server_handle.abort();
     let _ = std::fs::remove_file(&socket_path);
     let _ = std::fs::remove_file(&helper_path);

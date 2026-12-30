@@ -75,8 +75,9 @@ fn make_supervisor(
     bin: &Path,
     dir: &tempfile::TempDir,
 ) -> (MihomoSupervisor, PathBuf, PathBuf, PathBuf) {
+    let _ = std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755));
     let runtime_dir = dir.path().join("run");
-    let config_path = dir.path().join("config.yaml");
+    let config_path = runtime_dir.join("config.yaml");
     let socket_path = runtime_dir.join("mihomo.sock");
     let (uid, gid) = nobody_uid_gid();
     let sup = MihomoSupervisor::new(

@@ -1,5 +1,5 @@
 [Unit]
-Description=Obsidian Linux Core Daemon
+Description=Obsidian Linux Core Daemon (Mihomo networking engine)
 After=network.target firewalld.service
 Wants=firewalld.service
 
@@ -21,9 +21,10 @@ UMask=0077
 LimitMEMLOCK=infinity
 LimitNOFILE=65536
 # The daemon keeps only the capabilities needed for nftables, TUN setup and
-# optional BPF loading. It spawns obsidian-engine as the same uid; the engine
-# clears all capabilities, ambient capabilities, no_new_privs and non-dumpable
-# state before doing any work (and the supervisor also clears them pre-exec).
+# optional BPF loading. It spawns obsidian-adapter as the same uid; the adapter
+# clears all capabilities/ambient capabilities, sets no_new_privs and
+# supervises the package-managed Mihomo binary (also run with empty CapEff and
+# no_new_privs; it receives only the helper-created TUN descriptor at fd 100).
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_BPF CAP_PERFMON
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_BPF CAP_PERFMON
 NoNewPrivileges=false

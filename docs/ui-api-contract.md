@@ -52,7 +52,7 @@ this repository and was not modified.
 - Invalid JSON returns `Error { code: "BAD_REQUEST", ... }`.
 - Engine failures are reported as `Error { code: "ENGINE", ... }`; profile
   import/apply failures may use `IMPORT`, `APPLY`, `ACTIVATE`, `UPDATE`,
-  `DELETE`, `PROFILE_STORE`, or `SUBSCRIPTION` from the native engine.
+  `DELETE`, `PROFILE_STORE`, or `SUBSCRIPTION` from the networking adapter/Mihomo.
 - All error paths are explicit; unsupported profile directives are rejected
   during validation/import and never silently ignored.
 
@@ -117,7 +117,7 @@ types.
 - `ProfileDelete { id }` -> `Ok`
 - `ProfileValidate { content }` -> `Validation`
 - `ProxyList` -> `ProxyList`
-- `ProxySelect { proxy }` -> `Ok`
+- `ProxySelect { group, proxy }` -> `Ok` (group-specific selection, maps to Mihomo PUT /proxies/{group})
 - `ProxyTest { proxy, url }` -> `ProxyTest`
 - `ProxyLatency { proxy, url }` -> `ProxyTest`
 - `ProxyGroupList` -> `ProxyGroups` (engine group list)
@@ -125,14 +125,13 @@ types.
 - `ProxyGroupShow { group }` -> `ProxyGroup`
 - `ProxyGroupTest { group, url }` -> `ProxyTest`
 - `RoutingRulesList` -> `RoutingRules`
-- `RoutingTest { destination }` -> `RoutingDecision`
-- `RoutingValidate` -> `Validation`
+- `RoutingTest { destination }` -> `RoutingDecision` (real TCP probe through active TUN; `UNSUPPORTED` without TUN, `NO_TRAFFIC` if not observable)
+- `RoutingValidate` -> `Validation` (authoritative mihomo -t on active config)
 - `ProviderList` -> `ProviderList` (engine)
 - `ProviderUpdate { name }` -> `Ok`
-- `DnsStatus` -> `DnsStatus` (engine DNS status)
-- `DnsCache` -> `DnsCache`
+- `DnsStatus` -> `DnsStatus` (profile DNS status; runtime listener is internal)
 - `DnsCacheClear` -> `Ok`
-- `DnsTest { domain }` -> `DnsTest`
+- `DnsTest { domain }` -> `DnsTest` (A and AAAA answers through Mihomo DNS)
 - `TunStatus` -> `TunStatus` (engine TUN status)
 - `ConnectionDiagnostics` -> `ConnectionDiagnostics`
 - `EngineDiagnostics` -> `EngineDiagnostics`
@@ -158,17 +157,20 @@ changes affect clients built against older candidate snapshots:
 - `ConfigValidate` returns `Validation { valid, message }` and does not mutate
   configuration.
 
-## Engine IPC
+## Adapter IPC
 
-The daemon communicates with the native engine using `EngineRequest` and
-`EngineResponse` from the same policy module. The UI does not call engine IPC
-directly; it uses the daemon operations above. Engine operations include
+The daemon communicates with `obsidian-adapter` using `EngineRequest` and
+`EngineResponse` from the same policy module. The UI does not call adapter IPC
+directly; it uses the daemon operations above. Adapter operations include
 profile import/export/show/use/update/delete/validate, proxy list/select/test/
-latency, proxy groups show/select/test, routing rules list/test/validate,
-provider list/update, DNS status/cache/clear/test, TUN status, connection and
+latency, proxy groups list/show/select/test, routing rules list/test/validate,
+provider list/update, DNS status/cache clear/test, TUN status, connection and
 engine diagnostics, compatibility, status, diagnostics and shutdown. The
-engine Unix socket is `0600` and additionally checks the supervising daemon's
-`SO_PEERCRED` uid and PID on every connection.
+adapter Unix socket is `0600` and checks the supervising daemon's `SO_PEERCRED`
+uid and PID on every connection. `DnsCache` enumeration is removed (unsupported
+by the pinned Mihomo controller); `DnsCacheClear` maps to Mihomo cache flush.
+The adapter owns no proxy, DNS, routing or packet-processing implementation;
+authorized operations map to private Unix-controller calls on Mihomo.
 
 ## Notes for UI implementers
 

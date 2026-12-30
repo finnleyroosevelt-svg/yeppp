@@ -1,10 +1,11 @@
 //! Hardened remote subscription fetch.
-//! Only HTTP(S) Clash YAML subscriptions are supported. Redirects are limited
-//! and validated on every hop. Hostnames are resolved once, every resolved
-//! address is checked to be globally routable, and the connection is pinned to
-//! a validated address, so DNS rebinding cannot redirect the fetch to
-//! loopback, private, link-local or other special-purpose addresses. Response
-//! size is capped and updates are transactional in ProfileManager.
+//! Only HTTP(S) YAML subscriptions are supported. Redirects are limited and
+//! validated on every hop. Hostnames are resolved once, every resolved address
+//! is checked to be globally routable, and the connection is pinned to a
+//! validated address, so DNS rebinding cannot redirect the fetch to loopback,
+//! private, link-local or other special-purpose addresses. Response size is
+//! capped. Profile updates are transactional in ProfileManager and activation
+//! rollback is owned by the adapter service.
 
 use crate::profile::ProfileManager;
 use reqwest::redirect::Policy;
@@ -15,10 +16,7 @@ use std::time::Duration;
 const MAX_SUBSCRIPTION_BYTES: usize = 10 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 3;
 
-/// True only for globally routable unicast addresses. Everything else
-/// (loopback, private, CGNAT, link-local, broadcast, multicast, documentation,
-/// benchmark, reserved, IPv4-mapped non-global IPv6) is refused as an SSRF
-/// target.
+/// True only for globally routable unicast addresses.
 pub fn is_global_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_global_v4(v4),
@@ -27,37 +25,25 @@ pub fn is_global_ip(ip: IpAddr) -> bool {
                 return is_global_v4(mapped);
             }
             let seg = v6.segments();
-            // ::/128 unspecified and ::1/128 loopback
             if v6 == Ipv6Addr::UNSPECIFIED || v6 == Ipv6Addr::LOCALHOST {
                 return false;
             }
-            // ::ffff:0:0/96 handled above; IPv4-compatible ::/96 is deprecated.
-            if seg[0] == 0
-                && seg[1] == 0
-                && seg[2] == 0
-                && seg[3] == 0
-                && seg[4] == 0
-                && seg[5] == 0
+            if seg[0] == 0 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0 && seg[4] == 0 && seg[5] == 0
             {
                 return false;
             }
-            // 100::/64 discard-only
             if seg[0] == 0x0100 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0 {
                 return false;
             }
-            // 2001:db8::/32 documentation
             if seg[0] == 0x2001 && seg[1] == 0x0db8 {
                 return false;
             }
-            // fc00::/7 unique local
             if seg[0] & 0xfe00 == 0xfc00 {
                 return false;
             }
-            // fe80::/10 link-local
             if seg[0] & 0xffc0 == 0xfe80 {
                 return false;
             }
-            // ff00::/8 multicast
             if seg[0] & 0xff00 == 0xff00 {
                 return false;
             }
@@ -71,34 +57,31 @@ fn is_global_v4(ip: Ipv4Addr) -> bool {
     let a = o[0];
     let b = o[1];
     let c = o[2];
-    if a == 0 || a == 10 || a == 127 || a >= 224 || a == 255 {
+    if a == 0 || a == 10 || a == 127 || a >= 224 {
         return false;
     }
     if a == 100 && (64..=127).contains(&b) {
-        return false; // 100.64.0.0/10 shared address space
+        return false;
     }
     if a == 169 && b == 254 {
-        return false; // link-local
+        return false;
     }
     if a == 172 && (16..=31).contains(&b) {
-        return false; // private
+        return false;
     }
     if a == 192 && b == 168 {
-        return false; // private
+        return false;
     }
     if a == 192 && b == 0 && (c == 0 || c == 2) {
-        return false; // IETF protocol assignments / TEST-NET-1
+        return false;
     }
     if a == 198 && (b == 18 || b == 19) {
-        return false; // benchmarking
+        return false;
     }
     if a == 198 && b == 51 && c == 100 {
-        return false; // TEST-NET-2
+        return false;
     }
     if a == 203 && b == 0 && c == 113 {
-        return false; // TEST-NET-3
-    }
-    if a == 192 && b == 0 && c == 2 {
         return false;
     }
     true
@@ -127,21 +110,29 @@ fn host_is_forbidden(host: &str) -> bool {
 fn validate_url(parsed: &Url) -> Result<String, String> {
     match parsed.scheme() {
         "http" | "https" => {}
-        other => return Err(format!("invalid subscription scheme {}", other)),
+        other => return Err(format!("invalid url scheme {}", other)),
     }
     if parsed.port() == Some(0) {
-        return Err("invalid subscription port 0".into());
+        return Err("invalid url port 0".into());
     }
     let host = parsed
         .host_str()
-        .ok_or_else(|| "subscription url has no host".to_string())?;
+        .ok_or_else(|| "url has no host".to_string())?;
     if host_is_forbidden(host) {
-        return Err(format!("refusing forbidden subscription target {}", host));
+        return Err(format!("refusing forbidden target {}", host));
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("subscription url with embedded credentials is not supported".into());
+        return Err("url with embedded credentials is not supported".into());
     }
     Ok(host.to_string())
+}
+
+/// Static URL validation for Mihomo HTTP providers (no DNS lookup here;
+/// Mihomo rejects private provider targets only to the extent configured).
+pub fn validate_provider_url(url: &str) -> Result<(), String> {
+    let parsed = Url::parse(url).map_err(|e| format!("invalid provider url: {}", e))?;
+    validate_url(&parsed).map_err(|e| format!("provider {}", e))?;
+    Ok(())
 }
 
 fn resolve_public(host: &str, port: u16) -> Result<Vec<SocketAddr>, String> {
@@ -191,7 +182,7 @@ pub async fn fetch_subscription(url: &str) -> Result<String, String> {
                 .timeout(Duration::from_secs(30))
                 .connect_timeout(Duration::from_secs(10))
                 .redirect(Policy::none())
-                .user_agent("obsidian-engine/0.1");
+                .user_agent("obsidian-adapter/0.1");
             let builder = if is_literal {
                 builder
             } else {
@@ -264,4 +255,48 @@ pub async fn update_profile_from_url(
 ) -> Result<(), String> {
     let yaml = fetch_subscription(url).await?;
     pm.update_from_yaml(id, &yaml)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_private_and_special_urls() {
+        for bad in [
+            "http://127.0.0.1/x",
+            "http://[::1]/x",
+            "http://10.1.2.3/x",
+            "http://172.16.0.1/x",
+            "http://192.168.1.1/x",
+            "http://169.254.169.254/x",
+            "http://localhost/x",
+            "http://foo.local/x",
+            "http://100.64.0.1/x",
+            "http://198.18.0.1/x",
+            "http://203.0.113.1/x",
+            "http://0.0.0.0/x",
+            "ftp://example.com/x",
+            "file:///etc/passwd",
+            "http://user:pass@example.com/x",
+            "http://example.com:0/x",
+        ] {
+            let parsed = Url::parse(bad);
+            let ok = parsed.map(|u| validate_url(&u).is_ok()).unwrap_or(false);
+            assert!(!ok, "URL should be rejected: {}", bad);
+        }
+        assert!(validate_provider_url("https://example.com/provider.yaml").is_ok());
+        assert!(validate_provider_url("http://127.0.0.1/provider.yaml").is_err());
+    }
+
+    #[test]
+    fn global_ip_classification() {
+        assert!(is_global_ip("8.8.8.8".parse().unwrap()));
+        assert!(is_global_ip("2001:4860:4860::8888".parse().unwrap()));
+        assert!(!is_global_ip("127.0.0.1".parse().unwrap()));
+        assert!(!is_global_ip("::ffff:10.0.0.1".parse().unwrap()));
+        assert!(!is_global_ip("fc00::1".parse().unwrap()));
+        assert!(!is_global_ip("fe80::1".parse().unwrap()));
+        assert!(!is_global_ip("ff02::1".parse().unwrap()));
+    }
 }

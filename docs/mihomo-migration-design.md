@@ -1,5 +1,10 @@
 # Obsidian Linux — Mihomo Migration Technical Design
 
+> Status: implemented in the adapter/service/runtime/process modules and
+> integration tests. The legacy `crates/obsidian-engine` runtime has been
+> removed from the workspace, package, SELinux policy and service wiring.
+> `DnsCache` was removed. This document remains the design record.
+
 Status: design only. No implementation, deletion, commit, or push is authorized by this document.
 
 ## 1. Objective

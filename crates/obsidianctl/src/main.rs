@@ -86,7 +86,6 @@ enum Command {
         action: ProviderAction,
     },
     Dns,
-    DnsCache,
     DnsCacheClear,
     DnsTest {
         domain: String,
@@ -204,6 +203,7 @@ enum SubscriptionAction {
 enum ProxyAction {
     List,
     Select {
+        group: String,
         proxy: String,
     },
     Test {
@@ -1110,8 +1110,9 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                     print_resp(&resp, cli.json)?;
                 }
             }
-            ProxyAction::Select { proxy } => {
-                let resp = send_request(&cli.socket, &IpcRequest::ProxySelect { proxy })?;
+            ProxyAction::Select { group, proxy } => {
+                let resp =
+                    send_request(&cli.socket, &IpcRequest::ProxySelect { group, proxy })?;
                 print_resp(&resp, cli.json)?;
             }
             ProxyAction::Test { proxy, url } => {
@@ -1238,18 +1239,6 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 println!("{}", serde_json::to_string_pretty(&resp)?);
             } else if let IpcResponse::Validation { valid, message } = resp {
                 println!("valid: {} - {}", valid, message);
-            } else {
-                print_resp(&resp, cli.json)?;
-            }
-        }
-        Command::DnsCache => {
-            let resp = send_request(&cli.socket, &IpcRequest::DnsCache)?;
-            if cli.json {
-                println!("{}", serde_json::to_string_pretty(&resp)?);
-            } else if let IpcResponse::DnsCache(es) = resp {
-                for e in es {
-                    println!("{}", e);
-                }
             } else {
                 print_resp(&resp, cli.json)?;
             }

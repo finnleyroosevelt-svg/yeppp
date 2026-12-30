@@ -143,7 +143,7 @@ pub enum IpcRequest {
         lines: usize,
     },
     Recovery,
-    // --- Obsidian native network engine ---
+    // --- Obsidian networking engine (authorized adapter -> Mihomo) ---
     NetworkStatus,
     NetworkStart,
     NetworkStop,
@@ -177,6 +177,7 @@ pub enum IpcRequest {
     },
     ProxyList,
     ProxySelect {
+        group: String,
         proxy: String,
     },
     ProxyTest {
@@ -209,7 +210,6 @@ pub enum IpcRequest {
         name: String,
     },
     DnsStatus,
-    DnsCache,
     DnsCacheClear,
     DnsTest {
         domain: String,
@@ -248,7 +248,7 @@ pub enum IpcResponse {
     ProviderList(Vec<ProviderInfo>),
     DnsStatus(DnsInfo),
     TunStatus(TunInfo),
-    // --- Obsidian native network engine ---
+    // --- Obsidian networking engine (authorized adapter -> Mihomo) ---
     NetworkStatus(NetworkStatusInfo),
     ProfileList(Vec<ProfileInfo>),
     Profile(ProfileInfo),
@@ -267,7 +267,6 @@ pub enum IpcResponse {
     ProxyGroup(ProxyGroupInfo),
     RoutingRules(Vec<RoutingRuleInfo>),
     RoutingDecision(String),
-    DnsCache(Vec<String>),
     DnsTest(String),
     ConnectionDiagnostics(ConnectionDiagnosticsInfo),
     EngineDiagnostics(EngineDiagnosticsInfo),
@@ -446,7 +445,7 @@ pub struct FeatureSupport {
     pub note: String,
 }
 
-// --- Engine IPC (daemon <-> engine process) ---
+// --- Adapter IPC (daemon <-> obsidian-adapter process) ---
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum EngineRequest {
     Hello,
@@ -464,7 +463,7 @@ pub enum EngineRequest {
     ProfileDelete { id: String },
     ProfileValidate { content: String },
     ProxyList,
-    ProxySelect { proxy: String },
+    ProxySelect { group: String, proxy: String },
     ProxyTest { proxy: String, url: Option<String> },
     ProxyGroupShow { group: String },
     ProxyGroupTest { group: String, url: Option<String> },
@@ -476,7 +475,6 @@ pub enum EngineRequest {
     ProviderList,
     ProviderUpdate { name: String },
     DnsStatus,
-    DnsCache,
     DnsCacheClear,
     DnsTest { domain: String },
     TunStatus,
@@ -513,7 +511,6 @@ pub enum EngineResponse {
     RoutingDecision(String),
     ProviderList(Vec<ProviderInfo>),
     Dns(DnsInfo),
-    DnsCache(Vec<String>),
     DnsTest(String),
     Tun(TunInfo),
     ConnectionDiagnostics(ConnectionDiagnosticsInfo),

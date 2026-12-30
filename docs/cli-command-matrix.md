@@ -9,7 +9,8 @@ Shared implementation:
 - IPC framing and peer credentials: `crates/obsidian-common/src/ipc.rs`
 - Daemon authority and operations: `crates/obsidian-core/src/daemon.rs`
 - Privileged helper: `crates/obsidian-core/src/helper.rs`
-- Native engine: `crates/obsidian-engine/src/engine.rs`
+- Adapter (Mihomo supervisor): `crates/obsidian-adapter/src/service.rs`, `process.rs`, `runtime.rs`
+- Pinned Mihomo v1.19.36 binary: `/usr/libexec/obsidian/mihomo`
 - CLI: `crates/obsidianctl/src/main.rs`
 
 The CLI is a thin client. Every mutating operation is sent to the daemon over
@@ -93,7 +94,7 @@ Status legend:
 | Product feature | Daemon operation | CLI command |
 |---|---|---|
 | List proxies | `IpcRequest::ProxyList` | `obsidianctl proxy list` |
-| Select proxy | `IpcRequest::ProxySelect` | `obsidianctl proxy select <proxy>` |
+| Select proxy in group | `IpcRequest::ProxySelect { group, proxy }` | `obsidianctl proxy select <group> <proxy>` |
 | Test proxy | `IpcRequest::ProxyTest` | `obsidianctl proxy test <proxy>` |
 | Proxy latency | `IpcRequest::ProxyLatency` | `obsidianctl proxy latency <proxy>` |
 | List proxy groups | `IpcRequest::ProxyGroupList` | `obsidianctl proxy group-list` |
@@ -114,11 +115,10 @@ Status legend:
 | Product feature | Daemon operation | CLI command |
 |---|---|---|
 | DNS status | `IpcRequest::DnsStatus` | `obsidianctl dns` |
-| DNS cache | `IpcRequest::DnsCache` | `obsidianctl dns-cache` |
 | Clear DNS cache | `IpcRequest::DnsCacheClear` | `obsidianctl dns-cache-clear` |
 | DNS test | `IpcRequest::DnsTest` | `obsidianctl dns-test <domain>` |
 
-## Engine, TUN and providers
+## Adapter, TUN and providers
 
 | Product feature | Daemon operation | CLI command |
 |---|---|---|
@@ -143,8 +143,9 @@ Status legend:
 
 ## Notes
 
-- The native engine is controlled through the typed engine operations above.
-  There is no separate external-controller command group or legacy proxy
+- Networking is controlled through the typed operations above, authorized by the
+  daemon and executed by obsidian-adapter + Mihomo. There is no separate
+  external-controller command group or legacy proxy
   runtime.
 - Mutating operations (rules, pending decisions, firewall reload/reconcile,
   network start/stop/restart, profile import/use/update/delete, proxy/group

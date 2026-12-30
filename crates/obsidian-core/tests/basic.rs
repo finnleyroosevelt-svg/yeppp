@@ -256,8 +256,9 @@ fn test_daemon_core(socket_path: &str) -> obsidian_core::DaemonCore {
     let storage = Storage::in_memory().unwrap();
     let supervisor = obsidian_core::EngineSupervisor::new(
         "/usr/bin/false".into(),
-        format!("{}.engine.sock", socket_path),
+        format!("{}.adapter.sock", socket_path),
         "/tmp".into(),
+        "/usr/libexec/obsidian/mihomo".into(),
     );
     obsidian_core::DaemonCore::new(storage, socket_path.to_string(), supervisor).unwrap()
 }
@@ -411,7 +412,7 @@ fn daemon_config_validation_rejects_unsafe_values() {
         r#"
         socket = "/run/obsidian/obsidian.sock"
         data = "/tmp/obsidian-test.db"
-        engine_bin = "/usr/bin/sh"
+        adapter_bin = "/usr/bin/sh"
         log_level = "info"
         enforcement_mode = "per-app"
         [firewall]
@@ -430,7 +431,8 @@ fn daemon_config_validation_rejects_unsafe_values() {
     let invalid: FileConfig = toml::from_str(
         r#"
         socket = "relative.sock"
-        engine_bin = "/does/not/exist/obsidian-engine"
+        adapter_bin = "/does/not/exist/obsidian-adapter"
+        mihomo_bin = "/does/not/exist/mihomo"
         log_level = "loud"
         enforcement_mode = "none"
         [firewall]
@@ -445,7 +447,8 @@ fn daemon_config_validation_rejects_unsafe_values() {
         "ipv6=false",
         "unsupported enforcement_mode",
         "invalid log_level",
-        "engine_bin does not exist",
+        "adapter_bin does not exist",
+        "mihomo_bin does not exist",
         "socket must be an absolute path",
     ] {
         assert!(err.contains(needle), "missing {:?} in {:?}", needle, err);
@@ -453,12 +456,12 @@ fn daemon_config_validation_rejects_unsafe_values() {
 
     let missing = FileConfig {
         socket: Some("  ".into()),
-        engine_socket: Some("rel.sock".into()),
+        adapter_socket: Some("rel.sock".into()),
         ..Default::default()
     };
     let err = validate_file_config(&missing).unwrap_err();
     assert!(err.contains("socket must not be empty"));
-    assert!(err.contains("engine_socket must be an absolute path"));
+    assert!(err.contains("adapter_socket must be an absolute path"));
 }
 
 #[tokio::test]
@@ -573,11 +576,15 @@ fn packaging_layout_agrees_with_runtime_assets() {
     let spec = read("packaging/rpm/obsidian.spec");
     for needle in [
         "Source0:        %{name}-%{version}.tar.gz",
+        "Source1:        mihomo-linux-amd64-v1.19.36.gz",
         "Release:        %{obsidian_release}%{?dist}",
         "cargo build --release --workspace --locked",
         "%{_bindir}/obsidiand",
-        "%{_bindir}/obsidian-engine",
+        "%{_bindir}/obsidian-adapter",
         "%{_bindir}/obsidianctl",
+        "%{_libexecdir}/obsidian/mihomo",
+        "%{_datadir}/obsidian/mihomo/NOTICE",
+        "63e07c9ba9de49c6f5433bfeb4690a4b79e7542f1c8f50f14d708b3399fbeff9",
         "%{_unitdir}/obsidian.service",
         "%{_tmpfilesdir}/obsidian.conf",
         "%{_prefix}/lib/obsidian/bpf_lsm_tracker.bpf.o",
@@ -590,13 +597,20 @@ fn packaging_layout_agrees_with_runtime_assets() {
         assert!(spec.contains(needle), "spec missing {}", needle);
     }
     assert!(!spec.contains("/root/rpmbuild"));
-    let legacy = ["mi", "homo"].concat();
-    assert!(!spec.to_ascii_lowercase().contains(&legacy));
+    assert!(!spec.contains("obsidian-engine"));
+    assert!(spec.contains("GPL-3.0-only"));
 
     let workflow = read(".github/workflows/build.yml");
     for needle in [
         "tar --sort=name",
         "obsidian-${PRODUCT_VERSION}.tar.gz",
+        "Download and verify pinned Mihomo v1.19.36",
+        "mihomo-linux-amd64-v1.19.36.gz",
+        "63e07c9ba9de49c6f5433bfeb4690a4b79e7542f1c8f50f14d708b3399fbeff9",
+        "Privileged TUN integration test",
+        "ADAPTER_mihomo_service_EXIT",
+        "ADAPTER_UNIT_EXIT",
+        "CORE_TESTS_EXIT",
         "rpmbuild --define \"_topdir $TOP\" -ba",
         "rpmbuild --define \"_topdir $TOP2\" --define \"obsidian_release 2\"",
         "rpm -ivh",
@@ -628,7 +642,9 @@ fn packaging_layout_agrees_with_runtime_assets() {
     let tmpfiles = read("packaging/tmpfiles/obsidian.conf");
     for line in [
         "d /run/obsidian 0750 obsidian obsidian -",
+        "d /run/obsidian/mihomo 0700 obsidian obsidian -",
         "d /var/lib/obsidian 0750 obsidian obsidian -",
+        "d /var/lib/obsidian/adapter 0700 obsidian obsidian -",
         "d /etc/obsidian 0750 root obsidian -",
     ] {
         assert!(tmpfiles.contains(line), "tmpfiles missing {}", line);
@@ -649,7 +665,9 @@ fn packaging_layout_agrees_with_runtime_assets() {
     let fc = read("packaging/selinux/obsidian.fc");
     for needle in [
         "/usr/bin/obsidiand",
-        "/usr/bin/obsidian-engine",
+        "/usr/bin/obsidian-adapter",
+        "/usr/libexec/obsidian/mihomo",
+        "/usr/libexec/obsidian(/.*)?",
         "/usr/lib/obsidian(/.*)?",
         "/etc/obsidian(/.*)?",
         "/run/obsidian(/.*)?",
@@ -657,9 +675,13 @@ fn packaging_layout_agrees_with_runtime_assets() {
     ] {
         assert!(fc.contains(needle), "selinux fc missing {}", needle);
     }
+    assert!(!fc.contains("obsidian-engine"));
     let te = read("packaging/selinux/obsidian.te");
-    assert!(te.contains("domain_auto_trans(obsidian_t, obsidian_engine_exec_t, obsidian_engine_t)"));
-    assert!(te.contains("type obsidian_engine_t"));
+    assert!(te.contains("domain_auto_trans(obsidian_t, obsidian_adapter_exec_t, obsidian_adapter_t)"));
+    assert!(te.contains("domain_auto_trans(obsidian_adapter_t, obsidian_mihomo_exec_t, obsidian_mihomo_t)"));
+    assert!(te.contains("type obsidian_adapter_t"));
+    assert!(te.contains("type obsidian_mihomo_t"));
+    assert!(!te.contains("obsidian_engine"));
     assert!(te.contains("policy_module(obsidian"));
 
     let example_cfg = read("packaging/config/obsidian.toml.example");
@@ -670,7 +692,7 @@ fn packaging_layout_agrees_with_runtime_assets() {
 }
 
 #[test]
-fn docs_and_code_contain_no_legacy_runtime_terms() {
+fn docs_and_code_use_only_mihomo_runtime() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for rel in [
         "README.md",
@@ -683,12 +705,28 @@ fn docs_and_code_contain_no_legacy_runtime_terms() {
     ] {
         let content = std::fs::read_to_string(root.join(rel)).unwrap();
         let lower = content.to_ascii_lowercase();
-        let legacy_a = ["mi", "homo"].concat();
-        let legacy_b = ["meow", "-rs"].concat();
+        let legacy = ["obsidian", "-engine"].concat();
         assert!(
-            !lower.contains(&legacy_a) && !lower.contains(&legacy_b),
-            "legacy runtime terminology remains in {}",
+            !lower.contains(&legacy),
+            "legacy obsidian-engine runtime reference remains in {}",
+            rel
+        );
+        let legacy2 = ["meow", "-rs"].concat();
+        assert!(!lower.contains(&legacy2), "legacy runtime term remains in {}", rel);
+    }
+    for rel in [
+        "README.md",
+        "docs/compatibility.md",
+        "crates/obsidian-common/src/policy.rs",
+    ] {
+        let content = std::fs::read_to_string(root.join(rel)).unwrap();
+        assert!(
+            content.to_ascii_lowercase().contains("mihomo"),
+            "{} should describe the Mihomo engine",
             rel
         );
     }
+    let workspace = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    assert!(!workspace.contains("obsidian-engine"));
+    assert!(!root.join("crates/obsidian-engine").exists());
 }

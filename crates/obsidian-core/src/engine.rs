@@ -14,6 +14,7 @@ pub struct EngineSupervisor {
     binary: String,
     socket_path: String,
     data_dir: String,
+    mihomo_bin: String,
     helper_path: String,
     child: Mutex<Option<Child>>,
     restarts: Mutex<u32>,
@@ -70,11 +71,17 @@ fn clear_child_privileges() -> std::io::Result<()> {
 }
 
 impl EngineSupervisor {
-    pub fn new(binary: String, socket_path: String, data_dir: String) -> Self {
+    pub fn new(
+        binary: String,
+        socket_path: String,
+        data_dir: String,
+        mihomo_bin: String,
+    ) -> Self {
         Self {
             binary,
             socket_path,
             data_dir,
+            mihomo_bin,
             helper_path: "/run/obsidian/helper.sock".to_string(),
             child: Mutex::new(None),
             restarts: Mutex::new(0),
@@ -89,7 +96,7 @@ impl EngineSupervisor {
         &self.socket_path
     }
 
-    /// PID of the engine child, if a child is currently managed. Does not reap
+    /// PID of the adapter child, if a child is currently managed. Does not reap
     /// the process so the helper's SO_PEERCRED/PID checks keep working until
     /// the supervisor monitor handles exit.
     pub fn child_pid(&self) -> Option<u32> {
@@ -151,7 +158,7 @@ impl EngineSupervisor {
                     return Ok(());
                 }
                 Ok(Some(status)) => {
-                    *self.last_error.lock().unwrap() = Some(format!("engine exited: {}", status));
+                    *self.last_error.lock().unwrap() = Some(format!("adapter exited: {}", status));
                     *child = None;
                 }
                 Err(e) => {
@@ -167,6 +174,12 @@ impl EngineSupervisor {
             .arg(&self.data_dir)
             .arg("--helper")
             .arg(&self.helper_path)
+            .arg("--mihomo")
+            .arg(&self.mihomo_bin)
+            .arg("--runtime-dir")
+            .arg("/run/obsidian/mihomo")
+            .arg("--controller-socket")
+            .arg("/run/obsidian/mihomo/mihomo.sock")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());
@@ -186,7 +199,7 @@ impl EngineSupervisor {
             let mut s = spawned;
             let _ = s.kill();
             let _ = s.wait();
-            let msg = format!("engine executable identity check failed for pid {}", pid);
+            let msg = format!("adapter executable identity check failed for pid {}", pid);
             *self.last_error.lock().unwrap() = Some(msg.clone());
             self.desired_running.store(false, Ordering::SeqCst);
             return Err(ObsidianError::Internal(msg));
@@ -208,18 +221,18 @@ impl EngineSupervisor {
                 let mut guard = self.child.lock().unwrap();
                 if let Some(c) = guard.as_mut() {
                     if let Ok(Some(status)) = c.try_wait() {
-                        let msg = format!("engine exited during startup: {}", status);
+                        let msg = format!("adapter exited during startup: {}", status);
                         *self.last_error.lock().unwrap() = Some(msg.clone());
                         *guard = None;
                         self.desired_running.store(false, Ordering::SeqCst);
                         return Err(ObsidianError::Internal(msg));
                     }
                 } else {
-                    return Err(ObsidianError::Internal("engine child disappeared".into()));
+                    return Err(ObsidianError::Internal("adapter child disappeared".into()));
                 }
             }
             if Instant::now() >= deadline {
-                let msg = "engine did not become ready within timeout".to_string();
+                let msg = "adapter did not become ready within timeout".to_string();
                 *self.last_error.lock().unwrap() = Some(msg.clone());
                 let _ = self.stop();
                 return Err(ObsidianError::Internal(msg));
@@ -238,7 +251,7 @@ impl EngineSupervisor {
         }
         let mut child = self.child.lock().unwrap();
         if let Some(mut c) = child.take() {
-            let deadline = Instant::now() + Duration::from_secs(3);
+            let deadline = Instant::now() + Duration::from_secs(10);
             loop {
                 match c.try_wait() {
                     Ok(Some(_)) => break,
@@ -276,7 +289,7 @@ impl EngineSupervisor {
                 Some(c) => match c.try_wait() {
                     Ok(Some(status)) => {
                         *self.last_error.lock().unwrap() =
-                            Some(format!("engine exited unexpectedly: {}", status));
+                            Some(format!("adapter exited unexpectedly: {}", status));
                         *guard = None;
                         true
                     }
@@ -304,6 +317,7 @@ impl EngineSupervisor {
         *self.last_restart.lock().unwrap() = Some(Instant::now());
         *self.restarts.lock().unwrap() += 1;
         let _ = self.stop_internal(false);
+        crate::helper::cleanup_active_tun();
         self.start()?;
         Ok(true)
     }
@@ -316,10 +330,10 @@ impl EngineSupervisor {
         use obsidian_common::{read_frame, write_frame};
         let stream = std::os::unix::net::UnixStream::connect(&self.socket_path)
             .map_err(|e| ObsidianError::Internal(e.to_string()))?;
-        // Verify the engine server's credentials match our managed child.
+        // Verify the adapter server's credentials match our managed child.
         let expected_pid = self
             .child_pid()
-            .ok_or_else(|| ObsidianError::Internal("engine not running".into()))?;
+            .ok_or_else(|| ObsidianError::Internal("adapter not running".into()))?;
         let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
         let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
         let ret = unsafe {
@@ -333,13 +347,13 @@ impl EngineSupervisor {
         };
         if ret != 0 {
             return Err(ObsidianError::Internal(
-                "engine peer credentials unavailable".into(),
+                "adapter peer credentials unavailable".into(),
             ));
         }
         let daemon_uid = unsafe { libc::geteuid() };
         if cred.uid != daemon_uid || cred.pid as u32 != expected_pid {
             return Err(ObsidianError::Internal(
-                "engine socket peer identity mismatch (fail closed)".into(),
+                "adapter socket peer identity mismatch (fail closed)".into(),
             ));
         }
         let mut stream = stream;
@@ -440,8 +454,9 @@ impl EngineSupervisor {
             _ => Err(ObsidianError::Internal("unexpected".into())),
         }
     }
-    pub fn proxy_select(&self, proxy: &str) -> Result<()> {
+    pub fn proxy_select(&self, group: &str, proxy: &str) -> Result<()> {
         Self::unwrap_ok(self.rpc(&EngineRequest::ProxySelect {
+            group: group.to_string(),
             proxy: proxy.to_string(),
         })?)
     }
@@ -589,13 +604,6 @@ impl EngineSupervisor {
             EngineResponse::Validation { valid, message } => {
                 Ok(IpcResponse::Validation { valid, message })
             }
-            EngineResponse::Error { message, .. } => Err(ObsidianError::Internal(message)),
-            _ => Err(ObsidianError::Internal("unexpected".into())),
-        }
-    }
-    pub fn dns_cache(&self) -> Result<Vec<String>> {
-        match self.rpc(&EngineRequest::DnsCache)? {
-            EngineResponse::DnsCache(v) => Ok(v),
             EngineResponse::Error { message, .. } => Err(ObsidianError::Internal(message)),
             _ => Err(ObsidianError::Internal("unexpected".into())),
         }

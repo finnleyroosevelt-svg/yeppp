@@ -11,6 +11,8 @@ require {
     type cgroup_t;
     type devpts_t;
     type system_dbusd_t;
+    type cert_t;
+    type net_conf_t;
     class capability { net_admin net_raw };
     class capability2 { bpf perfmon };
     class file { read write create open getattr setattr execute execute_no_trans unlink rename map };
@@ -37,8 +39,10 @@ require {
 
 type obsidian_t;
 type obsidian_exec_t;
-type obsidian_engine_t;
-type obsidian_engine_exec_t;
+type obsidian_adapter_t;
+type obsidian_adapter_exec_t;
+type obsidian_mihomo_t;
+type obsidian_mihomo_exec_t;
 
 type obsidian_var_lib_t;
 files_type(obsidian_var_lib_t)
@@ -51,47 +55,90 @@ files_type(obsidian_lib_t)
 
 init_daemon_domain(obsidian_t, obsidian_exec_t)
 
-# The daemon spawns the unprivileged engine; the engine gets a separate domain
-# with no network administration or raw network capabilities.
-domain_type(obsidian_engine_t)
-files_type(obsidian_engine_exec_t)
-domain_auto_trans(obsidian_t, obsidian_engine_exec_t, obsidian_engine_t)
-allow obsidian_t obsidian_engine_t:process { signal getattr };
-allow obsidian_t obsidian_engine_t:fd use;
+# Daemon -> unprivileged adapter -> unprivileged Mihomo. Each child has an
+# explicit type transition and no privileged capabilities.
+domain_type(obsidian_adapter_t)
+files_type(obsidian_adapter_exec_t)
+domain_auto_trans(obsidian_t, obsidian_adapter_exec_t, obsidian_adapter_t)
+domain_type(obsidian_mihomo_t)
+files_type(obsidian_mihomo_exec_t)
+domain_auto_trans(obsidian_adapter_t, obsidian_mihomo_exec_t, obsidian_mihomo_t)
+allow obsidian_t obsidian_adapter_t:process { signal getattr };
+allow obsidian_t obsidian_adapter_t:fd use;
 
-# Engine: unprivileged. It may only run its own binary image (no shell/bin_t
-# tools), access its state and runtime sockets, and use the TUN fd passed by
-# the daemon.
-allow obsidian_engine_t obsidian_engine_exec_t:file { execute getattr open read map };
-allow obsidian_engine_t obsidian_engine_t:process { signal getattr };
-allow obsidian_engine_t obsidian_var_lib_t:dir { search read write open getattr add_name remove_name };
-allow obsidian_engine_t obsidian_var_lib_t:file { read write create open getattr setattr unlink rename };
-allow obsidian_engine_t obsidian_run_t:dir { search read write open getattr add_name remove_name };
-allow obsidian_engine_t obsidian_run_t:sock_file { create unlink write read getattr setattr open };
-allow obsidian_engine_t obsidian_engine_t:unix_stream_socket { create bind listen accept connect connectto read write getattr setattr shutdown };
-allow obsidian_engine_t obsidian_t:unix_stream_socket { connectto read write getattr };
-allow obsidian_engine_t obsidian_t:fd use;
-allow obsidian_engine_t obsidian_lib_t:dir { search read open getattr };
-allow obsidian_engine_t obsidian_lib_t:file { read open getattr };
-allow obsidian_engine_t tun_device_t:chr_file { read write ioctl getattr };
-allow obsidian_engine_t tun_device_t:fd use;
-allow obsidian_engine_t self:tun_socket { attach ioctl read write getattr };
-allow obsidian_engine_t proc_t:dir { search read open getattr };
-allow obsidian_engine_t proc_t:file { read open getattr };
-allow obsidian_engine_t proc_t:lnk_file { read getattr };
-allow obsidian_engine_t proc_net_t:dir { search read open getattr };
-allow obsidian_engine_t proc_net_t:file { read open getattr };
-allow obsidian_engine_t cgroup_t:dir { search read open getattr };
-allow obsidian_engine_t cgroup_t:file { read open getattr };
-allow obsidian_engine_t sysfs_t:file { read open getattr };
-# The engine performs outbound proxy and DNS traffic in its own domain.
-allow obsidian_engine_t self:tcp_socket { create connect read write getattr setattr bind listen accept };
-allow obsidian_engine_t self:udp_socket { create connect read write getattr setattr bind };
-logging_send_syslog_msg(obsidian_engine_t)
+###########################################
+# Adapter: supervision, controller connection, profile persistence
+###########################################
+allow obsidian_adapter_t obsidian_adapter_exec_t:file { execute getattr open read map };
+allow obsidian_adapter_t obsidian_adapter_t:process { signal getattr };
+allow obsidian_adapter_t obsidian_var_lib_t:dir { search read write open getattr add_name remove_name };
+allow obsidian_adapter_t obsidian_var_lib_t:file { read write create open getattr setattr unlink rename };
+allow obsidian_adapter_t obsidian_run_t:dir { search read write open getattr add_name remove_name };
+allow obsidian_adapter_t obsidian_run_t:file { read write create open getattr setattr unlink rename };
+allow obsidian_adapter_t obsidian_run_t:sock_file { create unlink write read getattr setattr open };
+allow obsidian_adapter_t obsidian_adapter_t:unix_stream_socket { create bind listen accept connect connectto read write getattr setattr shutdown };
+allow obsidian_adapter_t obsidian_t:unix_stream_socket { connectto read write getattr shutdown };
+allow obsidian_adapter_t obsidian_t:fd use;
+allow obsidian_adapter_t obsidian_lib_t:dir { search read open getattr };
+allow obsidian_adapter_t obsidian_lib_t:file { read open getattr };
+allow obsidian_adapter_t obsidian_mihomo_exec_t:file { execute getattr open read map };
+allow obsidian_adapter_t tun_device_t:chr_file { read write ioctl getattr };
+allow obsidian_adapter_t tun_device_t:fd use;
+allow obsidian_adapter_t obsidian_mihomo_t:unix_stream_socket { connectto read write getattr shutdown };
+allow obsidian_adapter_t obsidian_mihomo_t:fd use;
+allow obsidian_adapter_t proc_t:dir { search read open getattr };
+allow obsidian_adapter_t proc_t:file { read open getattr };
+allow obsidian_adapter_t proc_t:lnk_file { read getattr };
+allow obsidian_adapter_t proc_net_t:dir { search read open getattr };
+allow obsidian_adapter_t proc_net_t:file { read open getattr };
+allow obsidian_adapter_t sysfs_t:dir { search read open getattr };
+allow obsidian_adapter_t sysfs_t:file { read open getattr };
+allow obsidian_adapter_t cgroup_t:dir { search read open getattr };
+allow obsidian_adapter_t cgroup_t:file { read open getattr };
+allow obsidian_adapter_t cert_t:dir { search read open getattr };
+allow obsidian_adapter_t cert_t:file { read open getattr map };
+allow obsidian_adapter_t net_conf_t:dir { search read open getattr };
+allow obsidian_adapter_t net_conf_t:file { read open getattr map };
+allow obsidian_adapter_t self:tcp_socket { create connect read write getattr setattr bind listen accept };
+allow obsidian_adapter_t self:udp_socket { create connect read write getattr setattr bind };
+allow obsidian_adapter_t self:unix_dgram_socket { create connect read write getattr setattr };
+logging_send_syslog_msg(obsidian_adapter_t)
+
+###########################################
+# Mihomo: proxy protocols, DNS, routing, TUN packets via inherited fd
+###########################################
+allow obsidian_mihomo_t obsidian_mihomo_exec_t:file { execute getattr open read map };
+allow obsidian_mihomo_t obsidian_mihomo_t:process { signal getattr };
+allow obsidian_mihomo_t obsidian_run_t:dir { search read write open getattr add_name remove_name };
+allow obsidian_mihomo_t obsidian_run_t:file { read write create open getattr setattr unlink rename };
+allow obsidian_mihomo_t obsidian_run_t:sock_file { create unlink write read getattr setattr open };
+allow obsidian_mihomo_t obsidian_mihomo_t:unix_stream_socket { create bind listen accept connect connectto read write getattr setattr shutdown };
+allow obsidian_mihomo_t obsidian_adapter_t:fd use;
+allow obsidian_mihomo_t obsidian_adapter_t:unix_stream_socket { read write getattr shutdown };
+allow obsidian_mihomo_t tun_device_t:chr_file { read write ioctl getattr };
+allow obsidian_mihomo_t tun_device_t:fd use;
+allow obsidian_mihomo_t self:tun_socket { attach ioctl read write getattr };
+allow obsidian_mihomo_t proc_t:dir { search read open getattr };
+allow obsidian_mihomo_t proc_t:file { read open getattr };
+allow obsidian_mihomo_t proc_t:lnk_file { read getattr };
+allow obsidian_mihomo_t proc_net_t:dir { search read open getattr };
+allow obsidian_mihomo_t proc_net_t:file { read open getattr };
+allow obsidian_mihomo_t sysfs_t:dir { search read open getattr };
+allow obsidian_mihomo_t sysfs_t:file { read open getattr };
+allow obsidian_mihomo_t cgroup_t:dir { search read open getattr };
+allow obsidian_mihomo_t cgroup_t:file { read open getattr };
+allow obsidian_mihomo_t cert_t:dir { search read open getattr };
+allow obsidian_mihomo_t cert_t:file { read open getattr map };
+allow obsidian_mihomo_t net_conf_t:dir { search read open getattr };
+allow obsidian_mihomo_t net_conf_t:file { read open getattr map };
+allow obsidian_mihomo_t self:tcp_socket { create connect read write getattr setattr bind listen accept };
+allow obsidian_mihomo_t self:udp_socket { create connect read write getattr setattr bind };
+allow obsidian_mihomo_t self:netlink_route_socket { create bind read write getattr setattr };
+logging_send_syslog_msg(obsidian_mihomo_t)
 
 # Daemon capabilities: nftables/netlink, TUN creation, BPF loading, and
 # reading uid/process metadata. No net_raw is needed for TUN or nft but is
-# retained for raw socket inspection used by diagnostics; engine has none.
+# retained for raw socket inspection used by diagnostics; children have none.
 allow obsidian_t self:capability { net_admin net_raw };
 allow obsidian_t self:capability2 { bpf perfmon };
 allow obsidian_t self:netlink_netfilter_socket { create bind read write getattr setattr };
@@ -119,9 +166,9 @@ corecmd_exec_bin(obsidian_t)
 allow obsidian_t bin_t:file { execute execute_no_trans getattr open read map };
 allow obsidian_t bin_t:lnk_file { read getattr };
 
-# IPC socket and engine coordination.
+# IPC socket and adapter coordination.
 allow obsidian_t self:unix_stream_socket { create bind listen accept connect connectto read write getattr setattr shutdown };
-allow obsidian_t obsidian_engine_t:unix_stream_socket { connectto read write getattr shutdown };
+allow obsidian_t obsidian_adapter_t:unix_stream_socket { connectto read write getattr shutdown };
 allow obsidian_t self:unix_dgram_socket { create connect read write getattr setattr };
 
 # procfs/sysfs/cgroupfs for socket-table verification and identity resolution.
@@ -141,9 +188,8 @@ allow obsidian_t bpf_t:dir { search read open getattr write add_name remove_name
 allow obsidian_t bpf_t:file { read write create open getattr setattr unlink rename };
 allow obsidian_t self:bpf { map_create map_read map_write map_delete map_get_next_key map_lookup_elem map_update_elem prog_load prog_run };
 
-# Daemon-initiated outbound networking is not required; engine handles proxy
-# outbounds with nftables uid/fwmark policy. Keep socket classes available for
-# diagnostics and helper connectivity.
+# Daemon/helper outbound networking is not required for proxying; socket
+# classes remain for diagnostics and helper connectivity.
 allow obsidian_t self:tcp_socket { create connect read write getattr setattr bind listen accept };
 allow obsidian_t self:udp_socket { create connect read write getattr setattr bind };
 

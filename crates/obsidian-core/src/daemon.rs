@@ -806,7 +806,7 @@ impl DaemonCore {
                 let cfg = self.config_summary.lock().unwrap().clone();
                 let cfg = if cfg.is_empty() {
                     format!(
-                        "socket_path={}\nengine_socket={}\nhelper_socket={}\nrules_count={}\npending_count={}\nevents_count={}\nebpf_attached={}",
+                        "socket_path={}\nadapter_socket={}\nhelper_socket={}\nrules_count={}\npending_count={}\nevents_count={}\nebpf_attached={}",
                         self.socket_path,
                         self.engine.socket_path(),
                         crate::helper::HELPER_SOCKET_PATH,
@@ -843,7 +843,7 @@ impl DaemonCore {
                 };
                 IpcResponse::Recovery(info)
             }
-            // --- Obsidian native engine delegation ---
+            // --- Obsidian networking engine delegation (adapter -> Mihomo) ---
             IpcRequest::NetworkStatus => match self.engine.status() {
                 Ok(s) => IpcResponse::NetworkStatus(s),
                 Err(e) => IpcResponse::Error {
@@ -975,11 +975,11 @@ impl DaemonCore {
                     message: e.to_string(),
                 },
             },
-            IpcRequest::ProxySelect { proxy } => {
+            IpcRequest::ProxySelect { group, proxy } => {
                 if let Some(resp) = self.require_admin(&peer) {
                     return resp;
                 }
-                match self.engine.proxy_select(&proxy) {
+                match self.engine.proxy_select(&group, &proxy) {
                     Ok(_) => IpcResponse::Ok,
                     Err(e) => IpcResponse::Error {
                         code: "ENGINE".into(),
@@ -1191,13 +1191,6 @@ impl DaemonCore {
             },
             IpcRequest::RoutingValidate => match self.engine.routing_validate() {
                 Ok(v) => v,
-                Err(e) => IpcResponse::Error {
-                    code: "ENGINE".into(),
-                    message: e.to_string(),
-                },
-            },
-            IpcRequest::DnsCache => match self.engine.dns_cache() {
-                Ok(v) => IpcResponse::DnsCache(v),
                 Err(e) => IpcResponse::Error {
                     code: "ENGINE".into(),
                     message: e.to_string(),

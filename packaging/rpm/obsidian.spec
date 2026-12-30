@@ -3,10 +3,11 @@
 Name:           obsidian
 Version:        0.1.0
 Release:        %{obsidian_release}%{?dist}
-Summary:        Obsidian Linux Core application firewall daemon, native networking engine and CLI
-License:        Proprietary
+Summary:        Obsidian Linux fail-closed firewall daemon, Mihomo adapter and CLI
+License:        Proprietary AND GPL-3.0-only
 URL:            https://github.com/augmented-meringue/Linux
 Source0:        %{name}-%{version}.tar.gz
+Source1:        mihomo-linux-amd64-v1.19.36.gz
 
 BuildRequires:  rust >= 1.85
 BuildRequires:  cargo
@@ -26,21 +27,26 @@ Requires:       nftables
 Requires:       iproute
 Requires:       systemd
 Requires:       polkit
+Requires:       ca-certificates
 Requires:       selinux-policy-targeted
 Requires(pre):  shadow-utils
 Requires(post): policycoreutils
 Requires(postun): policycoreutils
-Provides:       obsidian-native-engine
+Provides:       obsidian-mihomo-adapter
 
 %description
 Obsidian Linux Core is a fail-closed application firewall daemon with nftables
-enforcement, eBPF attribution, a native Rust networking engine, and an
-authenticated CLI. The daemon runs as the unprivileged obsidian account with a
-narrow capability set; the bundled SELinux policy confines the daemon and the
-networking engine to separate domains.
+enforcement, eBPF attribution, an unprivileged adapter that supervises the
+bundled unmodified Mihomo v1.19.36 networking engine, and an authenticated CLI.
+The daemon runs as the unprivileged obsidian account with a narrow capability
+set; the bundled SELinux policy confines daemon, adapter and Mihomo to separate
+domains. Mihomo is GPL-3.0-only; see %{_datadir}/obsidian/mihomo/NOTICE.
 
 %prep
 %autosetup
+gunzip -c %{SOURCE1} > %{_builddir}/%{name}-%{version}/mihomo
+printf '%s  %s\n' 63e07c9ba9de49c6f5433bfeb4690a4b79e7542f1c8f50f14d708b3399fbeff9 %{_builddir}/%{name}-%{version}/mihomo | sha256sum -c -
+chmod 0755 %{_builddir}/%{name}-%{version}/mihomo
 
 %build
 # The BPF object is built by crates/obsidian-bpf/build.rs via clang/bpftool and
@@ -51,7 +57,9 @@ make -f /usr/share/selinux/devel/Makefile -C packaging/selinux obsidian.pp
 %install
 install -Dm755 target/release/obsidiand %{buildroot}/%{_bindir}/obsidiand
 install -Dm755 target/release/obsidianctl %{buildroot}/%{_bindir}/obsidianctl
-install -Dm755 target/release/obsidian-engine %{buildroot}/%{_bindir}/obsidian-engine
+install -Dm755 target/release/obsidian-adapter %{buildroot}/%{_bindir}/obsidian-adapter
+install -Dm755 mihomo %{buildroot}/%{_libexecdir}/obsidian/mihomo
+install -Dm644 packaging/mihomo/NOTICE %{buildroot}/%{_datadir}/obsidian/mihomo/NOTICE
 BPF_OBJ=$(find target/release/build -path '*/out/bpf_lsm_tracker.bpf.o' -type f | head -n1)
 if [ -z "$BPF_OBJ" ]; then
   echo "BPF object was not produced by the build" >&2
@@ -76,7 +84,7 @@ if [ -x /usr/sbin/semodule ]; then
   semodule -i /usr/share/selinux/packages/obsidian.pp || :
 fi
 if command -v restorecon >/dev/null 2>&1; then
-  restorecon -R /usr/bin/obsidiand /usr/bin/obsidian-engine /usr/lib/obsidian /etc/obsidian /run/obsidian /var/lib/obsidian >/dev/null 2>&1 || :
+  restorecon -R /usr/bin/obsidiand /usr/bin/obsidian-adapter /usr/libexec/obsidian /usr/lib/obsidian /etc/obsidian /run/obsidian /var/lib/obsidian >/dev/null 2>&1 || :
 fi
 %systemd_post obsidian.service
 
@@ -93,7 +101,9 @@ fi
 %license LICENSE
 %{_bindir}/obsidiand
 %{_bindir}/obsidianctl
-%{_bindir}/obsidian-engine
+%{_bindir}/obsidian-adapter
+%dir %{_libexecdir}/obsidian
+%{_libexecdir}/obsidian/mihomo
 %{_unitdir}/obsidian.service
 %{_tmpfilesdir}/obsidian.conf
 %dir %{_prefix}/lib/obsidian
@@ -101,6 +111,8 @@ fi
 %dir %{_sysconfdir}/obsidian
 %config(noreplace) %{_sysconfdir}/obsidian/obsidian.toml
 %dir %{_datadir}/obsidian
+%dir %{_datadir}/obsidian/mihomo
+%{_datadir}/obsidian/mihomo/NOTICE
 %dir %{_datadir}/obsidian/selinux
 %{_datadir}/obsidian/selinux/obsidian.te
 %{_datadir}/obsidian/selinux/obsidian.fc
@@ -108,5 +120,6 @@ fi
 %{_datadir}/polkit-1/actions/org.obsidian.firewall.policy
 
 %changelog
-* Sun Dec 27 2026 Obsidian <obsidian@example.com> - 0.1.0-1
-- Initial Fedora release
+* Wed Dec 30 2026 Obsidian <obsidian@example.com> - 0.1.0-1
+- Replace legacy engine with unprivileged Mihomo v1.19.36 adapter
+- Keep TUN creation/routing/firewall ownership in Obsidian helper

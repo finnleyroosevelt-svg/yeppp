@@ -32,11 +32,13 @@ pub struct FileConfig {
     #[serde(default)]
     pub identity: IdentityConfig,
     #[serde(default)]
-    pub engine_bin: Option<String>,
+    pub adapter_bin: Option<String>,
     #[serde(default)]
-    pub engine_socket: Option<String>,
+    pub adapter_socket: Option<String>,
     #[serde(default)]
-    pub engine_data: Option<PathBuf>,
+    pub adapter_data: Option<PathBuf>,
+    #[serde(default)]
+    pub mihomo_bin: Option<String>,
     #[serde(default)]
     pub bpf_object: Option<String>,
     #[serde(default)]
@@ -109,8 +111,9 @@ pub fn validate_file_config(cfg: &FileConfig) -> Result<(), String> {
     // Non-empty string fields.
     for (name, val) in [
         ("socket", cfg.socket.as_deref()),
-        ("engine_socket", cfg.engine_socket.as_deref()),
-        ("engine_bin", cfg.engine_bin.as_deref()),
+        ("adapter_socket", cfg.adapter_socket.as_deref()),
+        ("adapter_bin", cfg.adapter_bin.as_deref()),
+        ("mihomo_bin", cfg.mihomo_bin.as_deref()),
         ("bpf_object", cfg.bpf_object.as_deref()),
     ] {
         if let Some(v) = val {
@@ -122,7 +125,8 @@ pub fn validate_file_config(cfg: &FileConfig) -> Result<(), String> {
 
     // Path existence for executable/config inputs.
     for (name, val) in [
-        ("engine_bin", cfg.engine_bin.as_deref()),
+        ("adapter_bin", cfg.adapter_bin.as_deref()),
+        ("mihomo_bin", cfg.mihomo_bin.as_deref()),
         ("bpf_object", cfg.bpf_object.as_deref()),
     ] {
         if let Some(v) = val {
@@ -135,7 +139,7 @@ pub fn validate_file_config(cfg: &FileConfig) -> Result<(), String> {
     // Data directory parents.
     for (name, p) in [
         ("data", cfg.data.as_ref()),
-        ("engine_data", cfg.engine_data.as_ref()),
+        ("adapter_data", cfg.adapter_data.as_ref()),
     ] {
         if let Some(path) = p {
             if let Some(parent) = path.parent() {
@@ -153,7 +157,7 @@ pub fn validate_file_config(cfg: &FileConfig) -> Result<(), String> {
     // socket path should be absolute if provided
     for (name, val) in [
         ("socket", cfg.socket.as_deref()),
-        ("engine_socket", cfg.engine_socket.as_deref()),
+        ("adapter_socket", cfg.adapter_socket.as_deref()),
     ] {
         if let Some(v) = val {
             if !v.trim().is_empty() && !Path::new(v).is_absolute() {

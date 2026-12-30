@@ -2,6 +2,11 @@
 socket = "/run/obsidian/obsidian.sock"
 data = "/var/lib/obsidian/obsidian.db"
 log_level = "info"
+# Optional overrides (defaults shown):
+# adapter_bin = "/usr/bin/obsidian-adapter"
+# adapter_socket = "/run/obsidian/adapter.sock"
+# adapter_data = "/var/lib/obsidian/adapter"
+# mihomo_bin = "/usr/libexec/obsidian/mihomo"
 
 [firewall]
 default_deny = true

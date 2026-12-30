@@ -77,8 +77,9 @@ fn nobody_uid_gid() -> (u32, u32) {
 async fn stage_a_start_stop_cap_config() {
     let bin = ensure_mihomo();
     let dir = tempdir().unwrap();
+    let _ = std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755));
     let runtime_dir = dir.path().join("run");
-    let config_path = dir.path().join("config.yaml");
+    let config_path = runtime_dir.join("config.yaml");
     let socket_path = runtime_dir.join("mihomo.sock");
     let (uid, gid) = nobody_uid_gid();
 
@@ -118,8 +119,9 @@ async fn stage_a_start_stop_cap_config() {
 async fn stage_a_exit_detection() {
     let bin = ensure_mihomo();
     let dir = tempdir().unwrap();
+    let _ = std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755));
     let runtime_dir = dir.path().join("run");
-    let config_path = dir.path().join("config.yaml");
+    let config_path = runtime_dir.join("config.yaml");
     let socket_path = runtime_dir.join("mihomo.sock");
     let (uid, gid) = nobody_uid_gid();
     let sup = MihomoSupervisor::new(
@@ -156,8 +158,9 @@ async fn stage_a_exit_detection() {
 async fn stage_b_version_and_configs() {
     let bin = ensure_mihomo();
     let dir = tempdir().unwrap();
+    let _ = std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755));
     let runtime_dir = dir.path().join("run");
-    let config_path = dir.path().join("config.yaml");
+    let config_path = runtime_dir.join("config.yaml");
     let socket_path = runtime_dir.join("mihomo.sock");
     let (uid, gid) = nobody_uid_gid();
     let sup = MihomoSupervisor::new(
@@ -188,8 +191,9 @@ async fn stage_b_version_and_configs() {
 async fn stage_b_no_tcp_listener() {
     let bin = ensure_mihomo();
     let dir = tempdir().unwrap();
+    let _ = std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755));
     let runtime_dir = dir.path().join("run");
-    let config_path = dir.path().join("config.yaml");
+    let config_path = runtime_dir.join("config.yaml");
     let socket_path = runtime_dir.join("mihomo.sock");
     let (uid, gid) = nobody_uid_gid();
     let sup = MihomoSupervisor::new(
@@ -225,8 +229,9 @@ async fn stage_b_no_tcp_listener() {
 async fn stage_b_unauthorized_access() {
     let bin = ensure_mihomo();
     let dir = tempdir().unwrap();
+    let _ = std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755));
     let runtime_dir = dir.path().join("run");
-    let config_path = dir.path().join("config.yaml");
+    let config_path = runtime_dir.join("config.yaml");
     let socket_path = runtime_dir.join("mihomo.sock");
     let (uid, gid) = nobody_uid_gid();
     let sup = MihomoSupervisor::new(
@@ -271,8 +276,9 @@ async fn stage_b_unauthorized_access() {
 async fn stage_b_socket_perms() {
     let bin = ensure_mihomo();
     let dir = tempdir().unwrap();
+    let _ = std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755));
     let runtime_dir = dir.path().join("run");
-    let config_path = dir.path().join("config.yaml");
+    let config_path = runtime_dir.join("config.yaml");
     let socket_path = runtime_dir.join("mihomo.sock");
     let (uid, gid) = nobody_uid_gid();
     let sup = MihomoSupervisor::new(
