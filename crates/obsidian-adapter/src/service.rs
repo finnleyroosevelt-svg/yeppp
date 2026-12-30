@@ -67,23 +67,12 @@ pub struct CurrentProfile {
     pub tun: TunPlan,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct TunState {
     plan: TunPlan,
     active: bool,
     fd: Option<RawFd>,
     name: Option<String>,
-}
-
-impl Default for TunState {
-    fn default() -> Self {
-        Self {
-            plan: TunPlan::default(),
-            active: false,
-            fd: None,
-            name: None,
-        }
-    }
 }
 
 pub struct AdapterService {
