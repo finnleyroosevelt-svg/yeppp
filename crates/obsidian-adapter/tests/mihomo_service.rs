@@ -350,7 +350,9 @@ async fn validation_security_privacy_and_controller_operations() {
         other => panic!("tun status: {:?}", other),
     }
     match h.service.handle(EngineRequest::ConnectionDiagnostics).await {
-        EngineResponse::ConnectionDiagnostics(c) => assert!(c.bytes_up >= 0),
+        EngineResponse::ConnectionDiagnostics(c) => {
+            let _ = (c.bytes_up, c.bytes_down);
+        }
         other => panic!("connection diag: {:?}", other),
     }
     match h.service.handle(EngineRequest::Compatibility).await {
