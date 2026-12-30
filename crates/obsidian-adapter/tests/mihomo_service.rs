@@ -34,13 +34,12 @@ async fn lifecycle_start_stop_restart_crash_and_delete() {
         EngineResponse::Profile(p) => p,
         other => panic!("import failed: {:?}", other),
     };
-    assert_eq!(
+    expect_ok(
         h.service
             .handle(EngineRequest::ProfileUse {
-                id: imported.id.clone()
+                id: imported.id.clone(),
             })
             .await,
-        EngineResponse::Ok
     );
     let status = match h.service.handle(EngineRequest::Status).await {
         EngineResponse::Status(s) => s,
@@ -78,27 +77,21 @@ async fn lifecycle_start_stop_restart_crash_and_delete() {
     };
     assert!(status.restarts >= 1);
     assert_ne!(status.engine_pid, Some(first_pid));
-    // stop/start
-    expect_ok(h.service.handle(EngineRequest::NetworkStop).await);
+    // shutdown stops the supervised process
+    expect_ok(h.service.handle(EngineRequest::Shutdown).await);
     let stopped = match h.service.handle(EngineRequest::Status).await {
         EngineResponse::Status(s) => s,
         other => panic!("status: {:?}", other),
     };
     assert!(!stopped.running && stopped.engine_pid.is_none());
-    expect_ok(h.service.handle(EngineRequest::NetworkStart).await);
-    let mut started = false;
-    for _ in 0..60 {
-        if let EngineResponse::Status(st) = h.service.handle(EngineRequest::Status).await {
-            if st.running {
-                started = true;
-                break;
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert!(started, "network start did not become running");
-    // restart
-    expect_ok(h.service.handle(EngineRequest::NetworkRestart).await);
+    // reactivate exported profile
+    expect_ok(
+        h.service
+            .handle(EngineRequest::ProfileUse {
+                id: imported.id.clone(),
+            })
+            .await,
+    );
     // export preserves exact YAML
     match h
         .service

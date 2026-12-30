@@ -1,5 +1,4 @@
 #![allow(dead_code, unused_imports)]
-#![allow(dead_code)]
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes128Gcm, Aes256Gcm};
