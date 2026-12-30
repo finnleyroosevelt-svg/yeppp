@@ -619,9 +619,7 @@ impl MihomoSupervisor {
         if let (Ok(canon), Ok(actual)) = (
             fs::canonicalize(&self.binary),
             fs::canonicalize(
-                link.to_string_lossy()
-                    .trim_end_matches(" (deleted)")
-                    .to_string(),
+                link.to_string_lossy().trim_end_matches(" (deleted)"),
             ),
         ) {
             if canon != actual {

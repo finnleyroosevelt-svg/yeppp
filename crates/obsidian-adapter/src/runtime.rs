@@ -230,10 +230,11 @@ fn extract_ip_literal(entry: &str) -> Option<String> {
         return None;
     }
     if let Some((host, port)) = t.rsplit_once(':') {
-        if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) {
-            if host.parse::<std::net::Ipv4Addr>().is_ok() {
-                return Some(host.to_string());
-            }
+        if !port.is_empty()
+            && port.chars().all(|c| c.is_ascii_digit())
+            && host.parse::<std::net::Ipv4Addr>().is_ok()
+        {
+            return Some(host.to_string());
         }
     }
     None
@@ -377,7 +378,7 @@ fn build_tun(profile_tun: Option<&Value>, dns_enabled: bool) -> Result<(Mapping,
         }
     }
     if let Some(mode) = non_empty_str(&tun, "dns-mode")? {
-        if mode.to_ascii_lowercase() != "disabled" {
+        if !mode.eq_ignore_ascii_case("disabled") {
             return Err(
                 "tun.dns-mode must be disabled; Obsidian/Mihomo must not modify system DNS configuration from the TUN device"
                     .into(),

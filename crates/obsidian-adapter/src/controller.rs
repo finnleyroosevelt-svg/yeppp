@@ -30,10 +30,7 @@ fn find_separator(buf: &[u8]) -> Option<(usize, usize)> {
 fn decode_chunked(body: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut pos = 0usize;
-    loop {
-        let Some(rel) = body[pos..].windows(2).position(|w| w == b"\r\n") else {
-            break;
-        };
+    while let Some(rel) = body[pos..].windows(2).position(|w| w == b"\r\n") {
         let line = String::from_utf8_lossy(&body[pos..pos + rel]);
         let size_text = line.split(';').next().unwrap_or("").trim();
         let Ok(size) = usize::from_str_radix(size_text, 16) else {

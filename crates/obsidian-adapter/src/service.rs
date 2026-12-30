@@ -523,26 +523,7 @@ impl AdapterService {
         self.stop_all();
     }
 
-    fn network_stop_inner(&self) {
-        self.desired_running.store(false, Ordering::SeqCst);
-        self.stop_all();
-    }
 
-    fn current_profile_for_start(&self) -> Option<Profile> {
-        if let Some(p) = self.profiles.lock().unwrap().active().cloned() {
-            return Some(p);
-        }
-        self.current.lock().unwrap().as_ref().map(|c| Profile {
-            id: c.id.clone(),
-            name: c.name.clone(),
-            source: "local".into(),
-            subscription_url: None,
-            original_yaml: c.yaml.clone(),
-            active: true,
-            last_updated: None,
-            update_history: vec![],
-        })
-    }
 
     fn profile_validate(&self, yaml: &str) -> (bool, String) {
         let pm = self.profiles.lock().unwrap();
@@ -687,41 +668,7 @@ impl AdapterService {
         })
     }
 
-    fn network_start(&self) -> OpResult<()> {
-        let _guard = self.mutation.lock().unwrap();
-        if self.supervisor.pid().is_some() && self.desired_running.load(Ordering::SeqCst) {
-            return Ok(());
-        }
-        let Some(profile) = self.current_profile_for_start() else {
-            self.desired_running.store(false, Ordering::SeqCst);
-            return Ok(());
-        };
-        self.apply_profile_inner(&profile)
-    }
 
-    fn network_restart(&self) -> OpResult<()> {
-        let _guard = self.mutation.lock().unwrap();
-        let current = self.current.lock().unwrap().clone();
-        let Some(profile) = self.current_profile_for_start() else {
-            self.network_stop_inner();
-            if let Some(cur) = current {
-                let p = Profile {
-                    id: cur.id.clone(),
-                    name: cur.name.clone(),
-                    source: "local".into(),
-                    subscription_url: None,
-                    original_yaml: cur.yaml.clone(),
-                    active: true,
-                    last_updated: None,
-                    update_history: vec![],
-                };
-                return self.apply_profile_inner(&p);
-            }
-            return Ok(());
-        };
-        self.network_stop_inner();
-        self.apply_profile_inner(&profile)
-    }
 
     fn status(&self) -> NetworkStatusInfo {
         let cur = self.current.lock().unwrap().clone();

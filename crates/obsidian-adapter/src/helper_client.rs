@@ -58,10 +58,6 @@ fn call_at(path: &str, req: &HelperRequest) -> Result<(HelperResponse, Option<Ra
     res
 }
 
-fn call(req: &HelperRequest) -> Result<(HelperResponse, Option<RawFd>), String> {
-    call_at(helper_path(), req)
-}
-
 pub fn create_tun_at(
     socket: &str,
     name: &str,
