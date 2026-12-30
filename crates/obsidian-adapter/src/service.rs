@@ -512,8 +512,6 @@ impl AdapterService {
         self.stop_all();
     }
 
-
-
     fn profile_validate(&self, yaml: &str) -> (bool, String) {
         let pm = self.profiles.lock().unwrap();
         match pm.validate_yaml(yaml) {
@@ -656,8 +654,6 @@ impl AdapterService {
             }
         })
     }
-
-
 
     fn status(&self) -> NetworkStatusInfo {
         let cur = self.current.lock().unwrap().clone();
