@@ -458,7 +458,7 @@ pub fn prepare_profile(
         "external-ui-url",
         "external-doh-server",
     ] {
-        if let Some(v) = non_empty_str(root, key)? {
+        if let Some(_v) = non_empty_str(root, key)? {
             return Err(format!(
                 "{} is managed by Obsidian and must not be set in the profile",
                 key
@@ -485,7 +485,7 @@ pub fn prepare_profile(
         return Err("allow-lan=true is unsupported: inbound listeners are disabled".into());
     }
     for key in ["ss-config", "vmess-config"] {
-        if let Some(v) = non_empty_str(root, key)? {
+        if let Some(_v) = non_empty_str(root, key)? {
             return Err(format!(
                 "{} is unsupported: Mihomo inbounds are disabled",
                 key

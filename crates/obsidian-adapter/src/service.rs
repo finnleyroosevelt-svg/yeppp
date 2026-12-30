@@ -1318,18 +1318,15 @@ impl AdapterService {
         });
         let deadline = Instant::now() + Duration::from_secs(3);
         let mut found: Option<Value> = None;
-        let mut finished = false;
         while Instant::now() < deadline {
             if let Some(c) = self.find_connection(ip, port, &host) {
                 found = Some(c);
                 break;
             }
-            if !finished && rx.try_recv().is_ok() {
-                finished = true;
+            if rx.try_recv().is_ok() {
                 // Give /connections one more poll after the connect attempt settles.
                 if let Some(c) = self.find_connection(ip, port, &host) {
                     found = Some(c);
-                    break;
                 }
                 break;
             }
@@ -1377,7 +1374,18 @@ impl AdapterService {
     }
 
     pub async fn handle(&self, req: EngineRequest) -> EngineResponse {
-        let res: OpResult<EngineResponse> = match req {
+        let res = self.handle_inner(req).await;
+        match res {
+            Ok(resp) => resp,
+            Err(e) => EngineResponse::Error {
+                code: e.code,
+                message: redact(&e.message),
+            },
+        }
+    }
+
+    async fn handle_inner(&self, req: EngineRequest) -> OpResult<EngineResponse> {
+        match req {
             EngineRequest::Hello => Ok(EngineResponse::Ok),
             EngineRequest::Shutdown => {
                 self.shutdown();
@@ -1473,13 +1481,6 @@ impl AdapterService {
                 self.connection_diagnostics()?,
             )),
             // Legacy variant deliberately not handled/no longer present in IPC.
-        };
-        match res {
-            Ok(resp) => resp,
-            Err(e) => EngineResponse::Error {
-                code: e.code,
-                message: redact(&e.message),
-            },
         }
     }
 }
