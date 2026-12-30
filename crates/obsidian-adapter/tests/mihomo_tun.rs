@@ -270,7 +270,11 @@ fn spawn_real_helper(socket_path: &std::path::Path) {
 
 fn tls_in_profile_yaml(proxy_block: &str, rules: &str, device: &str, dns_port: u16) -> String {
     let mut members = Vec::new();
-    for (name, key) in [("ss-a", "type: ss\n"), ("vl-a", "type: vless\n"), ("vm-a", "type: vmess\n")] {
+    for (name, key) in [
+        ("ss-a", "type: ss\n"),
+        ("vl-a", "type: vless\n"),
+        ("vm-a", "type: vmess\n"),
+    ] {
         if proxy_block.contains(key) {
             members.push(name);
         }

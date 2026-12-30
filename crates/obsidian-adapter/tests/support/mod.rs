@@ -170,7 +170,11 @@ pub fn expect_error(resp: EngineResponse) -> (String, String) {
 
 pub fn profile_yaml_with_proxy(proxy_block: &str, rules: &str, tun_enabled: bool) -> String {
     let mut members = Vec::new();
-    for (name, key) in [("ss-a", "type: ss\n"), ("vl-a", "type: vless\n"), ("vm-a", "type: vmess\n")] {
+    for (name, key) in [
+        ("ss-a", "type: ss\n"),
+        ("vl-a", "type: vless\n"),
+        ("vm-a", "type: vmess\n"),
+    ] {
         if proxy_block.contains(key) {
             members.push(name);
         }
