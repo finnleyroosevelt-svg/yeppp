@@ -136,13 +136,10 @@ async fn handle_conn(mut stream: tokio::net::UnixStream, core: Arc<DaemonCore>) 
                         code: "INTERNAL".into(),
                         message: "event poll task failed".into(),
                     });
-                    match resp {
+                    match &resp {
                         IpcResponse::Events(evs) => {
                             if !evs.is_empty() {
-                                if write_resp(&mut stream, &IpcResponse::Events(evs.clone()))
-                                    .await
-                                    .is_err()
-                                {
+                                if write_resp(&mut stream, &resp).await.is_err() {
                                     break;
                                 }
                                 if let Some(last) = evs.last() {
@@ -151,7 +148,7 @@ async fn handle_conn(mut stream: tokio::net::UnixStream, core: Arc<DaemonCore>) 
                             }
                         }
                         other => {
-                            if write_resp(&mut stream, &other).await.is_err() {
+                            if write_resp(&mut stream, other).await.is_err() {
                                 break;
                             }
                         }

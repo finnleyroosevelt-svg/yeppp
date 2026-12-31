@@ -343,12 +343,14 @@ jobs:
         with:
           name: obsidian-rpms-${{ env.PRODUCT_VERSION }}
           path: /tmp/release-rpms/*.rpm
+          retention-days: 1
 
       - name: Upload SHA256SUMS
         uses: actions/upload-artifact@v4
         with:
           name: obsidian-checksums-${{ env.PRODUCT_VERSION }}
           path: /tmp/release-rpms/SHA256SUMS
+          retention-days: 1
 
       - name: Enforce required test results
         if: always()
