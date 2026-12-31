@@ -114,8 +114,9 @@ jobs:
           # stat -c%s lines inside artifact
           stat -c%s /tmp/mihomo-pin/mihomo > /tmp/mihomo-measurements/mihomo-stat.txt
           stat -c%s /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz > /tmp/mihomo-measurements/mihomo-gz-stat.txt
-          # SHA256SUMS file inside artifact
-          sha256sum /tmp/mihomo-pin/mihomo /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz > /tmp/mihomo-measurements/SHA256SUMS
+          # SHA256SUMS file inside artifact (using basenames for -c compatibility)
+          cd /tmp/mihomo-measurements
+          sha256sum mihomo mihomo-linux-amd64-v1.19.36.gz > SHA256SUMS
           cp /tmp/mihomo-size.txt /tmp/mihomo-measurements/
           cp /tmp/mihomo-sha256.txt /tmp/mihomo-measurements/
           cp /tmp/mihomo-pin/mihomo /tmp/mihomo-measurements/mihomo
@@ -222,7 +223,6 @@ jobs:
             /tmp/release-rpms/*.rpm
             /tmp/release-rpms/SHA256SUMS
             /tmp/release-rpms/rpm-stat.txt
-          retention-days: 1
 
       - name: Privileged TUN integration test (gated: skip 198.18.0.1 container-bind)
         continue-on-error: true
