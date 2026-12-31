@@ -226,7 +226,7 @@ jobs:
             /tmp/release-rpms/rpm-stat.txt
           retention-days: 1
 
-      - name: Privileged TUN integration test (gated: skip 198.18.0.1 container-bind)
+      - name: TUN integration test 198.18.0.1
         continue-on-error: true
         run: |
           set -euxo pipefail
