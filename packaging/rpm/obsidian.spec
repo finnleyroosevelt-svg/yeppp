@@ -1,4 +1,6 @@
 %{!?obsidian_release:%global obsidian_release 1}
+# The bundled Mihomo binary is an upstream prebuilt without a Fedora build-id.
+%global _missing_build_ids_terminate_build 0
 
 Name:           obsidian
 Version:        0.1.0
