@@ -190,7 +190,7 @@ jobs:
           if [ -z "${NEW_MIHOMO_SHA256:-}" ] && [ -f /tmp/mihomo-sha256.env ]; then
             . /tmp/mihomo-sha256.env
           fi
-          rpmbuild --define "_topdir $TOP" --define "_mihomo_sha256 $NEW_MIHOMO_SHA256" -aa "$TOP/SPECS/obsidian.spec"
+          rpmbuild --define "_topdir $TOP" --define "_mihomo_sha256 $NEW_MIHOMO_SHA256" -ba "$TOP/SPECS/obsidian.spec"
           test -n "$(find "$TOP/RPMS" -name 'obsidian-*.rpm' -print -quit)"
           test -n "$(find "$TOP/SRPMS" -name 'obsidian-*.src.rpm' -print -quit)"
 
