@@ -739,3 +739,17 @@ fn docs_and_code_use_only_mihomo_runtime() {
     assert!(!workspace.contains("obsidian-engine"));
     assert!(!root.join("crates/obsidian-engine").exists());
 }
+
+#[test]
+fn ipc_request_events_follow_and_shutdown_variants_serialize() {
+    use obsidian_common::IpcRequest;
+    let req = IpcRequest::EventsFollow { since: None };
+    let json = serde_json::to_string(&req).unwrap();
+    let back: IpcRequest = serde_json::from_str(&json).unwrap();
+    assert!(matches!(back, IpcRequest::EventsFollow { .. }));
+
+    let req2 = IpcRequest::Shutdown;
+    let json2 = serde_json::to_string(&req2).unwrap();
+    let back2: IpcRequest = serde_json::from_str(&json2).unwrap();
+    assert!(matches!(back2, IpcRequest::Shutdown));
+}
