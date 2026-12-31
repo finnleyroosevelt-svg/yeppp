@@ -530,7 +530,7 @@ pub async fn spawn_ss_server_at(cipher: &str, password: &str, port: u16) -> Test
 // VLESS test server (TCP and UDP-over-stream command 2)
 // ---------------------------------------------------------------------------
 
-async fn vless_read_addr(stream: &mut TcpStream) -> Result<(String, u16), String> {
+async fn vless_read_addr(stream: &mut TcpStream) -> Result<String, String> {
     let mut atyp = [0u8; 1];
     stream
         .read_exact(&mut atyp)
@@ -559,9 +559,7 @@ async fn vless_read_addr(stream: &mut TcpStream) -> Result<(String, u16), String
         }
         other => return Err(format!("unsupported address type {}", other)),
     };
-    let mut p = [0u8; 2];
-    stream.read_exact(&mut p).await.map_err(|e| e.to_string())?;
-    Ok((host, u16::from_be_bytes(p)))
+    Ok(host)
 }
 
 fn packetaddr_target(data: &[u8]) -> Option<(String, u16)> {
@@ -612,7 +610,7 @@ async fn vless_handle(
         return;
     }
     let port = u16::from_be_bytes(port);
-    let Ok((host, _)) = vless_read_addr(&mut stream).await else {
+    let Ok(host) = vless_read_addr(&mut stream).await else {
         return;
     };
     targets.lock().unwrap().push((host, port));
