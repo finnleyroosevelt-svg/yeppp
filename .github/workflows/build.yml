@@ -120,8 +120,10 @@ jobs:
           cp /tmp/mihomo-pin/mihomo /tmp/mihomo-measurements/mihomo
           cp /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz /tmp/mihomo-measurements/
           # Generate SHA256SUMS inside artifact using basenames
-          cd /tmp/mihomo-measurements
-          sha256sum mihomo mihomo-linux-amd64-v1.19.36.gz > SHA256SUMS
+          (
+            cd /tmp/mihomo-measurements
+            sha256sum mihomo mihomo-linux-amd64-v1.19.36.gz > SHA256SUMS
+          )
 
       - name: Upload mihomo measurements artifact
         uses: actions/upload-artifact@v4
@@ -188,7 +190,7 @@ jobs:
           if [ -z "${NEW_MIHOMO_SHA256:-}" ] && [ -f /tmp/mihomo-sha256.env ]; then
             . /tmp/mihomo-sha256.env
           fi
-          rpmbuild --define "_topdir $TOP" --define "_mihomo_sha256 $NEW_MIHOMO_SHA256" -ba "$TOP/SPECS/obsidian.spec"
+          rpmbuild --define "_topdir $TOP" --define "_mihomo_sha256 $NEW_MIHOMO_SHA256" -aa "$TOP/SPECS/obsidian.spec"
           test -n "$(find "$TOP/RPMS" -name 'obsidian-*.rpm' -print -quit)"
           test -n "$(find "$TOP/SRPMS" -name 'obsidian-*.src.rpm' -print -quit)"
 
@@ -207,10 +209,12 @@ jobs:
           # stat -c%s lines inside artifact
           stat -c%s "$RPM" > /tmp/release-rpms/rpm-stat.txt
           find "$TOP/RPMS" "$TOP/SRPMS" -name '*.rpm' -exec cp -t /tmp/release-rpms {} +
-          cd /tmp/release-rpms
-          sha256sum -- *.rpm > SHA256SUMS
-          echo "=== SHA256SUMS ==="
-          cat SHA256SUMS
+          (
+            cd /tmp/release-rpms
+            sha256sum -- *.rpm > SHA256SUMS
+            echo "=== SHA256SUMS ==="
+            cat SHA256SUMS
+          )
           echo "=== RPM MEASUREMENTS ==="
           echo "LITERAL_RPM_BYTES=$RPM_SIZE"
           echo "LITERAL_RPM_FILE=$(basename "$RPM")"
@@ -250,5 +254,3 @@ jobs:
 
       - name: Probe BPF capability
         run: |
-
-[继续输出...166 lines (7683 chars) were cut. The tool has already executed. 读取它们: read_tool_output {"id":"zrOWzJhL-Tc","field":"stdout","offset":6118}]
