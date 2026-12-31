@@ -78,11 +78,18 @@ jobs:
           rm -rf /tmp/mihomo-src
           cp -a "$MIHOMO_SRC" /tmp/mihomo-src
           cd /tmp/mihomo-src
+          # Honor vendored modules if present
+          if [ -d "vendor" ]; then
+            GOFLAGS="-mod=vendor"
+          fi
           # Build without with_gvisor tag, with -trimpath and -ldflags="-s -w"
           CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" \
             -tags '!with_gvisor' \
             -o "$MIHOMO_BIN" ./main.go
           chmod 0755 "$MIHOMO_BIN"
+          # Emit build environment for diagnostics on failure
+          ls -la /tmp/mihomo-src > /tmp/mihomo-src-dump.txt 2>&1 || true
+          go env > /tmp/go-env-dump.txt 2>&1 || true
           /tmp/mihomo-pin/mihomo -v
           # Record new SHA-256 and size
           NEW_SHA256=$(sha256sum "$MIHOMO_BIN" | awk '{print $1}')
