@@ -1101,7 +1101,7 @@ impl AdapterService {
         let enable = st.active && st.fd.is_some() && self.supervisor.pid().is_some();
         TunInfo {
             enable,
-            stack: Some("gvisor".into()),
+            stack: Some("system".into()),
             auto_route: st.plan.auto_route && enable,
             auto_redirect: false,
         }

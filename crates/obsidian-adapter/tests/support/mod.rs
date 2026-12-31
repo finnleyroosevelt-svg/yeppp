@@ -187,7 +187,7 @@ pub fn profile_yaml_with_proxy(proxy_block: &str, rules: &str, tun_enabled: bool
     format!(
         "mixed-port: 0\nallow-lan: false\nipv6: true\nmode: rule\nlog-level: warning\nproxies:\n{proxy_block}proxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n{group}rules:\n{rules}{tun_block}",
         tun_block = if tun_enabled {
-            "tun:\n  enable: true\n  stack: gvisor\n  auto-route: true\n  auto-redirect: false\n  device: obsittest0\n  mtu: 1500\n"
+            "tun:\n  enable: true\n  stack: system\n  auto-route: true\n  auto-redirect: false\n  device: obsittest0\n  mtu: 1500\n"
         } else {
             ""
         }

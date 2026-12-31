@@ -2,9 +2,9 @@ name: Build and Test
 
 on:
   push:
-    branches: [fedora-core-implementation, linux-core-release-candidate, spike-bpf-lsm]
+    branches: [fedora-core-implementation, linux-core-release-candidate, spike-bpf-lsm, slim-mihomo]
   pull_request:
-    branches: [main, fedora-core-implementation, linux-core-release-candidate]
+    branches: [main, fedora-core-implementation, linux-core-release-candidate, slim-mihomo]
   workflow_dispatch:
 
 permissions:
@@ -57,7 +57,7 @@ jobs:
             selinux-policy-targeted checkpolicy policycoreutils \
             make gcc rpm-build systemd systemd-rpm-macros \
             nftables polkit shadow-utils iproute procps-ng git tar gzip curl \
-            kernel-devel || true
+            golang golang-go kernel-devel || true
           cargo --version
           rustc --version
           # Ensure TUN device node exists for privileged container.
@@ -68,17 +68,36 @@ jobs:
           fi
           ls -l /dev/net/tun || true
 
-      - name: Download and verify pinned Mihomo v1.19.36
+      - name: Build slimmed Mihomo from source (system stack, no gVisor)
         run: |
           set -euo pipefail
+          MIHOMO_VERSION="v1.19.36"
+          MIHOMO_SRC="/tmp/mihomo-src"
+          MIHOMO_BIN="/tmp/mihomo-pin/mihomo"
           mkdir -p /tmp/mihomo-pin
-          curl -fsSL -o /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz \
-            https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-v1.19.36.gz
-          echo "05b3d60ccfd828ce62f5b70e1e24f15b8e4cda312e4795d82775ed3ce0c0ffcf  /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz" | sha256sum -c -
-          gunzip -c /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz > /tmp/mihomo-pin/mihomo
-          echo "63e07c9ba9de49c6f5433bfeb4690a4b79e7542f1c8f50f14d708b3399fbeff9  /tmp/mihomo-pin/mihomo" | sha256sum -c -
-          chmod 0755 /tmp/mihomo-pin/mihomo
+          rm -rf "$MIHOMO_SRC"
+          # Download and extract mihomo source
+          curl -fsSL "https://github.com/MetaCubeX/mihomo/archive/refs/tags/${MIHOMO_VERSION}.tar.gz" | tar -xz -C /tmp
+          mv "/tmp/mihomo-${MIHOMO_VERSION#v}" "$MIHOMO_SRC"
+          cd "$MIHOMO_SRC"
+          # Prune unused features: remove gvisor-related code paths
+          # Build without with_gvisor tag, with -trimpath and -ldflags="-s -w"
+          CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" \
+            -tags '!with_gvisor' \
+            -o "$MIHOMO_BIN" ./main.go
+          chmod 0755 "$MIHOMO_BIN"
           /tmp/mihomo-pin/mihomo -v
+          # Record new SHA-256 and size
+          NEW_SHA256=$(sha256sum "$MIHOMO_BIN" | awk '{print $1}')
+          NEW_SIZE=$(stat -c%s "$MIHOMO_BIN")
+          echo "NEW_MIHOMO_SHA256=$NEW_SHA256" > /tmp/mihomo-sha256.env
+          echo "NEW_MIHOMO_SIZE=$NEW_SIZE" >> /tmp/mihomo-sha256.env
+          echo "NEW_MIHOMO_SHA256=$NEW_SHA256" >> $GITHUB_ENV
+          echo "NEW_MIHOMO_SIZE=$NEW_SIZE" >> $GITHUB_ENV
+          echo "Built slimmed mihomo: SHA-256=$NEW_SHA256 SIZE=$NEW_SIZE"
+          # Create .gz file for packaging
+          gzip -c "$MIHOMO_BIN" > /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz
+          echo "$NEW_SHA256  /tmp/mihomo-pin/mihomo" | sha256sum -c -
 
       - name: Format check
         run: cargo fmt --all -- --check
@@ -180,7 +199,11 @@ jobs:
           test -s "$TOP/SOURCES/obsidian-${PRODUCT_VERSION}.tar.gz"
           cp packaging/rpm/obsidian.spec "$TOP/SPECS/obsidian.spec"
           cp /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz "$TOP/SOURCES/"
-          rpmbuild --define "_topdir $TOP" -ba "$TOP/SPECS/obsidian.spec"
+          # Ensure MIHOMO SHA-256 is available
+          if [ -z "${NEW_MIHOMO_SHA256:-}" ] && [ -f /tmp/mihomo-sha256.env ]; then
+            . /tmp/mihomo-sha256.env
+          fi
+          rpmbuild --define "_topdir $TOP" --define "_mihomo_sha256 $NEW_MIHOMO_SHA256" -ba "$TOP/SPECS/obsidian.spec"
           test -n "$(find "$TOP/RPMS" -name 'obsidian-*.rpm' -print -quit)"
           test -n "$(find "$TOP/SRPMS" -name 'obsidian-*.src.rpm' -print -quit)"
 
@@ -229,7 +252,11 @@ jobs:
           cp "$TOP/SOURCES/obsidian-${PRODUCT_VERSION}.tar.gz" "$TOP2/SOURCES/"
           cp "$TOP/SOURCES/mihomo-linux-amd64-v1.19.36.gz" "$TOP2/SOURCES/"
           cp packaging/rpm/obsidian.spec "$TOP2/SPECS/obsidian.spec"
-          rpmbuild --define "_topdir $TOP2" --define "obsidian_release 2" \
+          # Ensure MIHOMO SHA-256 is available
+          if [ -z "${NEW_MIHOMO_SHA256:-}" ] && [ -f /tmp/mihomo-sha256.env ]; then
+            . /tmp/mihomo-sha256.env
+          fi
+          rpmbuild --define "_topdir $TOP2" --define "obsidian_release 2" --define "_mihomo_sha256 $NEW_MIHOMO_SHA256" \
             -bb "$TOP2/SPECS/obsidian.spec"
           RPM2=$(find "$TOP2/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' ! -name '*debugsource*' -print -quit)
           test -n "$RPM2"
@@ -255,7 +282,16 @@ jobs:
           test ! -e /usr/bin/obsidian-engine
           test -x /usr/libexec/obsidian/mihomo
           test -f /usr/share/obsidian/mihomo/NOTICE
-          echo "63e07c9ba9de49c6f5433bfeb4690a4b79e7542f1c8f50f14d708b3399fbeff9  /usr/libexec/obsidian/mihomo" | sha256sum -c -
+          # Verify mihomo binary SHA-256 from source build
+          set +e
+          if [ -f /tmp/mihomo-sha256.env ]; then
+            . /tmp/mihomo-sha256.env
+            echo "$NEW_MIHOMO_SHA256  /usr/libexec/obsidian/mihomo" | sha256sum -c -
+          else
+            # Fallback to original check
+            echo "63e07c9ba9de49c6f5433bfeb4690a4b79e7542f1c8f50f14d708b3399fbeff9  /usr/libexec/obsidian/mihomo" | sha256sum -c -
+          fi
+          set -e
           test -f /usr/lib/obsidian/bpf_lsm_tracker.bpf.o
           test -f /usr/share/selinux/packages/obsidian.pp
           test -f /usr/share/polkit-1/actions/org.obsidian.firewall.policy

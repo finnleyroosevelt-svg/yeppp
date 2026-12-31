@@ -361,11 +361,11 @@ fn build_tun(profile_tun: Option<&Value>, dns_enabled: bool) -> Result<(Mapping,
         );
     }
     let stack = non_empty_str(&tun, "stack")?
-        .unwrap_or_else(|| "gvisor".to_string())
+        .unwrap_or_else(|| "system".to_string())
         .to_ascii_lowercase();
-    if stack != "gvisor" {
+    if stack != "system" {
         return Err(format!(
-            "tun.stack={} is unsupported; gvisor is required for helper-owned TUN descriptors",
+            "tun.stack={} is unsupported; system is required for helper-owned TUN descriptors",
             stack
         ));
     }
@@ -405,7 +405,7 @@ fn build_tun(profile_tun: Option<&Value>, dns_enabled: bool) -> Result<(Mapping,
     };
     tun.insert(s("enable"), b(enabled));
     tun.insert(s("device"), s(&device));
-    tun.insert(s("stack"), s("gvisor"));
+    tun.insert(s("stack"), s("system"));
     // Mihomo must never take over system routing/redirect management or
     // interface detection. The helper owns routes and interface setup.
     tun.insert(s("auto-route"), b(false));

@@ -285,7 +285,7 @@ fn tls_in_profile_yaml(proxy_block: &str, rules: &str, device: &str, dns_port: u
         .map(|m| format!("      - {}\n", m))
         .collect::<String>();
     format!(
-        "mixed-port: 0\nallow-lan: false\nipv6: true\nmode: rule\nlog-level: debug\ndns:\n  enable: true\n  ipv6: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  fake-ip-range6: fc00::/18\n  default-nameserver:\n    - 127.0.0.1:{dns_port}\n  nameserver:\n    - 127.0.0.1:{dns_port}\nproxies:\n{proxy_block}proxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n{group}rules:\n{rules}tun:\n  enable: true\n  stack: gvisor\n  auto-route: true\n  auto-redirect: false\n  device: {device}\n  mtu: 1500\n"
+        "mixed-port: 0\nallow-lan: false\nipv6: true\nmode: rule\nlog-level: debug\ndns:\n  enable: true\n  ipv6: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  fake-ip-range6: fc00::/18\n  default-nameserver:\n    - 127.0.0.1:{dns_port}\n  nameserver:\n    - 127.0.0.1:{dns_port}\nproxies:\n{proxy_block}proxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n{group}rules:\n{rules}tun:\n  enable: true\n  stack: system\n  auto-route: true\n  auto-redirect: false\n  device: {device}\n  mtu: 1500\n"
     )
 }
 
@@ -511,7 +511,7 @@ async fn mihomo_tun_real_traffic_dns_rules_and_cleanup() {
     match service.handle(EngineRequest::TunStatus).await {
         EngineResponse::Tun(t) => {
             assert!(t.enable, "TUN not active");
-            assert_eq!(t.stack.as_deref(), Some("gvisor"));
+            assert_eq!(t.stack.as_deref(), Some("system"));
             assert!(t.auto_route);
             assert!(!t.auto_redirect);
         }

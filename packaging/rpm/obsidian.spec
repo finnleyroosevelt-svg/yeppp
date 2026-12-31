@@ -39,7 +39,7 @@ Provides:       obsidian-mihomo-adapter
 %description
 Obsidian Linux Core is a fail-closed application firewall daemon with nftables
 enforcement, eBPF attribution, an unprivileged adapter that supervises the
-bundled unmodified Mihomo v1.19.36 networking engine, and an authenticated CLI.
+slimmed Mihomo v1.19.36 (built without gVisor, with -trimpath and -ldflags=-s -w) networking engine, and an authenticated CLI.
 The daemon runs as the unprivileged obsidian account with a narrow capability
 set; the bundled SELinux policy confines daemon, adapter and Mihomo to separate
 domains. Mihomo is GPL-3.0-only; see %{_datadir}/obsidian/mihomo/NOTICE.
@@ -47,7 +47,7 @@ domains. Mihomo is GPL-3.0-only; see %{_datadir}/obsidian/mihomo/NOTICE.
 %prep
 %autosetup
 gunzip -c %{SOURCE1} > %{_builddir}/%{name}-%{version}/mihomo
-printf '%s  %s\n' 63e07c9ba9de49c6f5433bfeb4690a4b79e7542f1c8f50f14d708b3399fbeff9 %{_builddir}/%{name}-%{version}/mihomo | sha256sum -c -
+printf '%s  %s\n' %{?_mihomo_sha256}%{!?_mihomo_sha256:63e07c9ba9de49c6f5433bfeb4690a4b79e7542f1c8f50f14d708b3399fbeff9} %{_builddir}/%{name}-%{version}/mihomo | sha256sum -c -
 chmod 0755 %{_builddir}/%{name}-%{version}/mihomo
 
 %build
@@ -125,3 +125,9 @@ fi
 * Wed Dec 30 2026 Obsidian <obsidian@example.com> - 0.1.0-1
 - Replace legacy engine with unprivileged Mihomo v1.19.36 adapter
 - Keep TUN creation/routing/firewall ownership in Obsidian helper
+* YYYY-MM-DD Obsidian <obsidian@example.com> - 0.1.0-2
+- Build slimmed Mihomo from source (without gVisor, with -trimpath and -ldflags=-s -w)
+- Update TUN stack from gvisor to system
+- Update build and CI workflow for source-built mihomo
+- Make SHA-256 checksum dynamic in packaging and CI checks
+- Update RPM spec and workflow to accept new mihomo binary

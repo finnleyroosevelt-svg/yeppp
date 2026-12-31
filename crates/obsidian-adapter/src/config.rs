@@ -68,7 +68,7 @@ impl MihomoConfig {
         let tun = m(vec![
             ("enable", b(false)),
             ("device", s("obsitun0")),
-            ("stack", s("gvisor")),
+            ("stack", s("system")),
             ("auto-route", b(false)),
             ("auto-redirect", b(false)),
             ("auto-detect-interface", b(false)),
