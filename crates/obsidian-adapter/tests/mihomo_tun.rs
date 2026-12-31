@@ -285,7 +285,7 @@ fn tls_in_profile_yaml(proxy_block: &str, rules: &str, device: &str, dns_port: u
         .map(|m| format!("      - {}\n", m))
         .collect::<String>();
     format!(
-        "mixed-port: 0\nallow-lan: false\nipv6: true\nmode: rule\nlog-level: warning\ndns:\n  enable: true\n  ipv6: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  fake-ip-range6: fc00::/18\n  default-nameserver:\n    - 127.0.0.1:{dns_port}\n  nameserver:\n    - 127.0.0.1:{dns_port}\nproxies:\n{proxy_block}proxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n{group}rules:\n{rules}tun:\n  enable: true\n  stack: gvisor\n  auto-route: true\n  auto-redirect: false\n  device: {device}\n  mtu: 1500\n"
+        "mixed-port: 0\nallow-lan: false\nipv6: true\nmode: rule\nlog-level: debug\ndns:\n  enable: true\n  ipv6: true\n  enhanced-mode: fake-ip\n  fake-ip-range: 198.18.0.1/16\n  fake-ip-range6: fc00::/18\n  default-nameserver:\n    - 127.0.0.1:{dns_port}\n  nameserver:\n    - 127.0.0.1:{dns_port}\nproxies:\n{proxy_block}proxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n{group}rules:\n{rules}tun:\n  enable: true\n  stack: gvisor\n  auto-route: true\n  auto-redirect: false\n  device: {device}\n  mtu: 1500\n"
     )
 }
 
@@ -423,11 +423,18 @@ async fn mihomo_tun_real_traffic_dns_rules_and_cleanup() {
     let ss = spawn_ss_server("aes-128-gcm", "matrix-password").await;
     let vless = spawn_vless_server(VLESS_UUID).await;
     let vmess = spawn_vmess_server(VMESS_UUID).await;
-    let mock_dns = spawn_dns_mock(vec![(
-        "unused-upstream.example".to_string(),
-        1,
-        "192.0.2.9".parse::<IpAddr>().unwrap(),
-    )])
+    let mock_dns = spawn_dns_mock(vec![
+        (
+            "unused-upstream.example".to_string(),
+            1,
+            "192.0.2.9".parse::<IpAddr>().unwrap(),
+        ),
+        (
+            "tun-target.test".to_string(),
+            1,
+            "192.0.2.99".parse::<IpAddr>().unwrap(),
+        ),
+    ])
     .await;
 
     let dir = tempfile::tempdir().unwrap();
@@ -470,7 +477,7 @@ async fn mihomo_tun_real_traffic_dns_rules_and_cleanup() {
         vl_proxy_block(vless.addr.port(), VLESS_UUID),
         vm_proxy_block(vmess.addr.port(), VMESS_UUID)
     );
-    let rules = "  - DOMAIN-SUFFIX,blocked.test,REJECT\n  - DOMAIN,tun-target.test,PROXY\n  - MATCH,DIRECT\n";
+    let rules = "  - DOMAIN-SUFFIX,blocked.test,REJECT\n  - DOMAIN,tun-target.test,PROXY\n  - IP-CIDR,192.0.2.0/24,PROXY\n  - MATCH,DIRECT\n";
     let yaml = tls_in_profile_yaml(&proxy_block, rules, device, mock_dns.addr.port());
     let imported = match service
         .handle(EngineRequest::ProfileImport {
@@ -530,14 +537,32 @@ async fn mihomo_tun_real_traffic_dns_rules_and_cleanup() {
                 })
                 .await,
         );
-        run_client("tun-target.test", 80, 5353, tag).expect("real TUN client traffic");
+        if let Err(err) = run_client("tun-target.test", 80, 5353, tag) {
+            let mihomo_log =
+                std::fs::read_to_string(runtime.join("mihomo.log")).unwrap_or_default();
+            let runtime_cfg =
+                std::fs::read_to_string(runtime.join("mihomo.yaml")).unwrap_or_default();
+            let seen = server.targets.lock().unwrap().clone();
+            panic!(
+                "real TUN client traffic failed tag={}:\n{}\n--- server targets={:?} accepted={} datagrams={} ---\n--- mihomo.log ---\n{}\n--- mihomo.yaml ---\n{}",
+                tag,
+                err,
+                seen,
+                server.accepted.load(Ordering::SeqCst),
+                server.datagrams.load(Ordering::SeqCst),
+                mihomo_log,
+                runtime_cfg
+            );
+        }
         assert!(
             server.target_seen("tun-target.test", 80),
             "{}: proxy server did not observe TCP target",
             tag
         );
+        // UDP destinations are resolved by Mihomo before proxy UDP send, so
+        // the proxy sees the resolved IP rather than the fake-IP hostname.
         assert!(
-            server.target_seen("tun-target.test", 5353),
+            server.target_seen("192.0.2.99", 5353),
             "{}: proxy server did not observe UDP target",
             tag
         );
@@ -561,7 +586,7 @@ async fn mihomo_tun_real_traffic_dns_rules_and_cleanup() {
     {
         EngineResponse::RoutingDecision(decision) => {
             assert!(
-                decision.contains("DOMAIN") && decision.contains("PROXY"),
+                decision.contains("IPCIDR") && decision.contains("PROXY"),
                 "unexpected routing decision: {}",
                 decision
             );

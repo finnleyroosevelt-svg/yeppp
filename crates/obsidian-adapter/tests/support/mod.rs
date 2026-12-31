@@ -203,7 +203,7 @@ pub fn ss_proxy_block(port: u16) -> String {
 
 pub fn vl_proxy_block(port: u16, uuid: &str) -> String {
     format!(
-        "  - name: vl-a\n    type: vless\n    server: 127.0.0.1\n    port: {}\n    uuid: {}\n    network: tcp\n    tls: false\n    udp: true\n",
+        "  - name: vl-a\n    type: vless\n    server: 127.0.0.1\n    port: {}\n    uuid: {}\n    network: tcp\n    tls: false\n    udp: true\n    packet-encoding: packetaddr\n",
         port, uuid
     )
 }

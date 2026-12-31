@@ -564,10 +564,29 @@ async fn vless_read_addr(stream: &mut TcpStream) -> Result<(String, u16), String
     Ok((host, u16::from_be_bytes(p)))
 }
 
+fn packetaddr_target(data: &[u8]) -> Option<(String, u16)> {
+    match data.first().copied()? {
+        0x01 if data.len() >= 7 => Some((
+            Ipv4Addr::new(data[1], data[2], data[3], data[4]).to_string(),
+            u16::from_be_bytes([data[5], data[6]]),
+        )),
+        0x02 if data.len() >= 19 => {
+            let mut o = [0u8; 16];
+            o.copy_from_slice(&data[1..17]);
+            Some((
+                Ipv6Addr::from(o).to_string(),
+                u16::from_be_bytes([data[17], data[18]]),
+            ))
+        }
+        _ => None,
+    }
+}
+
 async fn vless_handle(
     mut stream: TcpStream,
     uuid: [u8; 16],
     targets: Arc<Mutex<Vec<(String, u16)>>>,
+    datagrams: Arc<AtomicUsize>,
 ) {
     let mut ver = [0u8; 1];
     let mut got_uuid = [0u8; 16];
@@ -624,6 +643,10 @@ async fn vless_handle(
             if stream.read_exact(&mut data).await.is_err() {
                 break;
             }
+            if let Some((host, port)) = packetaddr_target(&data) {
+                targets.lock().unwrap().push((host, port));
+                datagrams.fetch_add(1, Ordering::SeqCst);
+            }
             if stream.write_all(&l).await.is_err() || stream.write_all(&data).await.is_err() {
                 break;
             }
@@ -640,6 +663,7 @@ pub async fn spawn_vless_server(uuid: &str) -> TestServer {
     let acc = accepted.clone();
     let act = active.clone();
     let targets_task = targets.clone();
+    let datagrams_task = datagrams.clone();
     let handle = tokio::spawn(async move {
         loop {
             let Ok((stream, _)) = listener.accept().await else {
@@ -649,9 +673,10 @@ pub async fn spawn_vless_server(uuid: &str) -> TestServer {
             act.fetch_add(1, Ordering::SeqCst);
             let guard = ActiveGuard(act.clone());
             let targets_cl = targets_task.clone();
+            let datagrams_cl = datagrams_task.clone();
             tokio::spawn(async move {
                 let _guard = guard;
-                vless_handle(stream, uuid_bytes, targets_cl).await;
+                vless_handle(stream, uuid_bytes, targets_cl, datagrams_cl).await;
             });
         }
     });
@@ -871,7 +896,7 @@ fn vmess_parse_header(header: &[u8]) -> Option<VmessHeader> {
     let body_iv = take16(header, 1);
     let body_key = take16(header, 17);
     let response_v = header[33];
-    let security = header[35];
+    let security = header[35] & 0x0f;
     let port = u16::from_be_bytes([header[38], header[39]]);
     let host = match header[40] {
         1 if header.len() >= 49 => {
@@ -898,6 +923,7 @@ async fn vmess_handle(
     mut stream: TcpStream,
     uuid: [u8; 16],
     targets: Arc<Mutex<Vec<(String, u16)>>>,
+    datagrams: Arc<AtomicUsize>,
 ) {
     let ck = vmess_cmd_key(&uuid);
     let mut fixed = [0u8; 16 + 18 + 8];
@@ -939,7 +965,7 @@ async fn vmess_handle(
     else {
         return;
     };
-    let _cmd = header[37];
+    let cmd = header[37];
     targets.lock().unwrap().push((host, port));
 
     let resp_key_full = Sha256::digest(body_key);
@@ -1002,6 +1028,9 @@ async fn vmess_handle(
         let Ok(out_ct) = server_cipher.seal(&snonce, &plain) else {
             break;
         };
+        if cmd == 2 {
+            datagrams.fetch_add(1, Ordering::SeqCst);
+        }
         let out_len = (out_ct.len() as u16).to_be_bytes();
         if stream.write_all(&out_len).await.is_err() || stream.write_all(&out_ct).await.is_err() {
             break;
@@ -1018,6 +1047,7 @@ pub async fn spawn_vmess_server(uuid: &str) -> TestServer {
     let acc = accepted.clone();
     let act = active.clone();
     let targets_task = targets.clone();
+    let datagrams_task = datagrams.clone();
     let handle = tokio::spawn(async move {
         loop {
             let Ok((stream, _)) = listener.accept().await else {
@@ -1027,9 +1057,10 @@ pub async fn spawn_vmess_server(uuid: &str) -> TestServer {
             act.fetch_add(1, Ordering::SeqCst);
             let guard = ActiveGuard(act.clone());
             let targets_cl = targets_task.clone();
+            let datagrams_cl = datagrams_task.clone();
             tokio::spawn(async move {
                 let _guard = guard;
-                vmess_handle(stream, uuid_bytes, targets_cl).await;
+                vmess_handle(stream, uuid_bytes, targets_cl, datagrams_cl).await;
             });
         }
     });
