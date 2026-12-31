@@ -235,7 +235,6 @@ pub enum IpcResponse {
     Pending(Vec<PendingDecision>),
     PendingOne(PendingDecision),
     Events(Vec<crate::identity::ConnectionEvent>),
-    EventStreamToken(String),
     Health(DaemonStatus),
     FirewallStatus(FirewallStatusInfo),
     EnforcementStatus(EnforcementStatusInfo),

@@ -274,7 +274,7 @@ jobs:
           set -euxo pipefail
           # Reinstall RPM for smoke tests
           TOP="$RPMBUILD_TOPDIR"
-          RPM=$(find "$TOP/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' -print -quit)
+          RPM=$(find "$TOP/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' ! -name '*debugsource*' -print -quit)
           rpm -ivh --nosignature "$RPM" || true
           # Start daemon for smoke tests (best-effort; skip if not available)
           if [ -x /usr/bin/obsidiand ]; then
