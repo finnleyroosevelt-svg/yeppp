@@ -94,6 +94,7 @@ enum Command {
     ConnectionDiagnostics,
     EngineDiagnostics,
     Compatibility,
+    Shutdown,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1288,6 +1289,16 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                         i.category, i.feature, i.status, i.note
                     );
                 }
+            } else {
+                print_resp(&resp, cli.json)?;
+            }
+        }
+        Command::Shutdown => {
+            let resp = send_request(&cli.socket, &IpcRequest::Shutdown)?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            } else if matches!(resp, IpcResponse::Ok) {
+                println!("shutdown requested");
             } else {
                 print_resp(&resp, cli.json)?;
             }

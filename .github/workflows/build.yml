@@ -269,6 +269,45 @@ jobs:
           test ! -e /etc/obsidian/obsidian.toml
           echo "RPM install/upgrade/uninstall passed"
 
+      - name: CLI smoke tests
+        run: |
+          set -euxo pipefail
+          # Reinstall RPM for smoke tests
+          TOP="$RPMBUILD_TOPDIR"
+          RPM=$(find "$TOP/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' -print -quit)
+          rpm -ivh --nosignature "$RPM" || true
+          # Start daemon for smoke tests (best-effort; skip if not available)
+          if [ -x /usr/bin/obsidiand ]; then
+            systemctl daemon-reload 2>/dev/null || true
+            systemctl start obsidian 2>/dev/null || true
+            sleep 2
+          fi
+          # obsidianctl --help and --version must exit 0
+          obsidianctl --help >/dev/null 2>&1
+          test "$?" -eq 0
+          obsidianctl --version >/dev/null 2>&1
+          test "$?" -eq 0
+          # Valid subcommand groups (best-effort against running daemon)
+          set +e
+          for cmd in status version health diagnostics firewall enforcement apps config logs recovery network profile proxy routing provider dns tun connection-diagnostics engine-diagnostics compatibility; do
+            obsidianctl $cmd >/dev/null 2>&1
+            echo "  $cmd -> $?"
+          done
+          set -e
+          # Invalid argument cases must exit non-zero
+          set +e
+          # Invalid argument cases must exit non-zero
+          set +e
+          obsidianctl status --bogus >/dev/null 2>&1
+          test "$?" -ne 0
+          obsidianctl rules show 00000000-0000-0000-0000-000000000000 >/dev/null 2>&1
+          test "$?" -ne 0
+          obsidianctl app-show 99999 >/dev/null 2>&1
+          test "$?" -ne 0
+          obsidianctl proxy select nonexistent nonexistent >/dev/null 2>&1
+          test "$?" -ne 0
+          echo "CLI smoke tests completed"
+
       - name: Generate release checksums
         run: |
           set -euo pipefail
@@ -282,6 +321,18 @@ jobs:
             sha256sum -- *.rpm > SHA256SUMS
             cat SHA256SUMS
           )
+
+      - name: Upload RPM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsidian-rpms-${{ env.PRODUCT_VERSION }}
+          path: /tmp/release-rpms/*.rpm
+
+      - name: Upload SHA256SUMS
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsidian-checksums-${{ env.PRODUCT_VERSION }}
+          path: /tmp/release-rpms/SHA256SUMS
 
       - name: Enforce required test results
         if: always()

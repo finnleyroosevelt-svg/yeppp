@@ -32,6 +32,7 @@ Status legend:
 | Logs | `IpcRequest::Logs` | `obsidianctl logs` |
 | Event list | `IpcRequest::Events` | `obsidianctl events` |
 | Event follow | `IpcRequest::EventsFollow` | `obsidianctl events --follow` |
+| Shutdown | `IpcRequest::Shutdown` (Polkit admin) | `obsidianctl shutdown` |
 | Recovery | `IpcRequest::Recovery` | `obsidianctl recovery` |
 
 ## Application management and firewall
