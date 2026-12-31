@@ -1243,10 +1243,12 @@ impl AdapterService {
         let addr = SocketAddr::new(ip, port);
         let (tx, rx) = std::sync::mpsc::channel::<bool>();
         std::thread::spawn(move || {
-            let ok = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok();
+            let stream = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2));
+            let ok = stream.is_ok();
             let _ = tx.send(ok);
             // Keep the flow alive briefly so /connections can expose it.
             std::thread::sleep(Duration::from_millis(800));
+            drop(stream);
         });
         let deadline = Instant::now() + Duration::from_secs(3);
         let mut found: Option<Value> = None;
@@ -1255,11 +1257,7 @@ impl AdapterService {
                 found = Some(c);
                 break;
             }
-            if rx.try_recv().is_ok() {
-                // Give /connections one more poll after the connect attempt settles.
-                if let Some(c) = self.find_connection(ip, port, &host) {
-                    found = Some(c);
-                }
+            if matches!(rx.try_recv(), Ok(false)) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(80));

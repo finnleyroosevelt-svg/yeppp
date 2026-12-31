@@ -596,7 +596,16 @@ async fn mihomo_tun_real_traffic_dns_rules_and_cleanup() {
                 decision
             );
         }
-        other => panic!("routing test: {:?}", other),
+        other => {
+            let mihomo_log =
+                std::fs::read_to_string(runtime.join("mihomo.log")).unwrap_or_default();
+            let lines: Vec<&str> = mihomo_log.lines().collect();
+            let tail = lines[lines.len().saturating_sub(80)..].join("\n");
+            panic!(
+                "routing test: {:?}\n--- mihomo.log tail ---\n{}",
+                other, tail
+            );
+        }
     }
     // REJECT rule: client must fail to establish TCP echo.
     let rej = run_client("blocked.test", 80, 5353, "reject");
