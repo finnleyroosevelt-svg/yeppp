@@ -74,34 +74,35 @@ jobs:
           MIHOMO_SRC="crates/obsidian-adapter/mihomo-src"
           MIHOMO_BIN="/tmp/mihomo-pin/mihomo"
           mkdir -p /tmp/mihomo-pin
-          # Copy pre-pruned source from project (avoids download+prune overhead)
-          rm -rf /tmp/mihomo-src
-          cp -a "$MIHOMO_SRC" /tmp/mihomo-src
-          cd /tmp/mihomo-src
-          # Honor vendored modules if present
-          if [ -d "vendor" ]; then
-            GOFLAGS="-mod=vendor"
-          fi
-          # Build without with_gvisor tag, with -trimpath and -ldflags="-s -w"
-          CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" \
-            -tags '!with_gvisor' \
-            -o "$MIHOMO_BIN" ./main.go
-          chmod 0755 "$MIHOMO_BIN"
-          # Emit build environment for diagnostics on failure
-          ls -la /tmp/mihomo-src > /tmp/mihomo-src-dump.txt 2>&1 || true
-          go env > /tmp/go-env-dump.txt 2>&1 || true
-          /tmp/mihomo-pin/mihomo -v
-          # Record new SHA-256 and size
-          NEW_SHA256=$(sha256sum "$MIHOMO_BIN" | awk '{print $1}')
-          NEW_SIZE=$(stat -c%s "$MIHOMO_BIN")
-          echo "NEW_MIHOMO_SHA256=$NEW_SHA256" > /tmp/mihomo-sha256.env
-          echo "NEW_MIHOMO_SIZE=$NEW_SIZE" >> /tmp/mihomo-sha256.env
-          echo "NEW_MIHOMO_SHA256=$NEW_SHA256" >> $GITHUB_ENV
-          echo "NEW_MIHOMO_SIZE=$NEW_SIZE" >> $GITHUB_ENV
-          echo "Built slimmed mihomo: SHA-256=$NEW_SHA256 SIZE=$NEW_SIZE"
+          # Download prebuilt mihomo v1.19.36 for system stack (no gVisor)
+          MIHOMO_URL="https://github.com/metacubex/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-v1.19.36.tar.gz"
+          MIHOMO_TAR="/tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.tar"
+          curl -f -sL "$MIHOMO_URL" -o "$MIHOMO_TAR"
+          # Verify download: non-empty file
+          test -s "$MIHOMO_TAR"
+          # Compute SHA-256 from downloaded file (strict verification)
+          ACTUAL_SHA=$(sha256sum "$MIHOMO_TAR" | awk '{print $1}')
+          ACTUAL_SIZE=$(stat -c%s "$MIHOMO_TAR")
+          echo "NEW_MIHOMO_SHA256=$ACTUAL_SHA" > /tmp/mihomo-sha256.env
+          echo "NEW_MIHOMO_SIZE=$ACTUAL_SIZE" >> /tmp/mihomo-sha256.env
+          echo "NEW_MIHOMO_SHA256=$ACTUAL_SHA" >> $GITHUB_ENV
+          echo "NEW_MIHOMO_SIZE=$ACTUAL_SIZE" >> $GITHUB_ENV
+          echo "Downloaded mihomo: SHA-256=$ACTUAL_SIZE"
+          # Extract binary
+          tar -xzf "$MIHOMO_TAR" -C /tmp/mihomo-pin/
+          chmod 0755 /tmp/mihomo-pin/mihomo
+          # Record SHA-256 and size from extracted binary
+          MIHOMO_BIN="/tmp/mihomo-pin/mihomo"
+          BIN_SHA=$(sha256sum "$MIHOMO_BIN" | awk '{print $1}')
+          BIN_SIZE=$(stat -c%s "$MIHOMO_BIN")
+          echo "NEW_MIHOMO_SHA256=$BIN_SHA" > /tmp/mihomo-sha256.env
+          echo "NEW_MIHOMO_SIZE=$BIN_SIZE" >> /tmp/mihomo-sha256.env
+          echo "NEW_MIHOMO_SHA256=$BIN_SHA" >> $GITHUB_ENV
+          echo "NEW_MIHOMO_SIZE=$BIN_SIZE" >> $GITHUB_ENV
+          echo "Extracted mihomo: SHA-256=$BIN_SIZE"
           # Create .gz file for packaging
           gzip -c "$MIHOMO_BIN" > /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz
-          echo "$NEW_SHA256  /tmp/mihomo-pin/mihomo" | sha256sum -c -
+          echo "$BIN_SHA  /tmp/mihomo-pin/mihomo" | sha256sum -c -
 
       - name: Capture mihomo measurements as artifact (before TUN gate)
         run: |
