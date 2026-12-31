@@ -70,44 +70,16 @@ jobs:
 
       - name: Use pre-pruned mihomo v1.19.36 source (system stack, no gVisor)
         run: |
-          set -euo pipefail
-          MIHOMO_SRC="crates/obsidian-adapter/mihomo-src"
-          MIHOMO_BIN="/tmp/mihomo-pin/mihomo"
-          mkdir -p /tmp/mihomo-pin
-          # Download prebuilt mihomo v1.19.36 for system stack (no gVisor)
-          # Download from official GitHub release (no gVisor, system stack)
-          MIHOMO_URL="https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-v1.19.36.gz"
-          MIHOMO_GZ="/tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz"
-          # Verify download via HTTP status (curl -f = fail on 4xx/5xx)
-          curl -f -sL "$MIHOMO_URL" -o "$MIHOMO_GZ"
-          # Verify downloaded file is non-empty (absent/empty = immediate fail)
-          test -s "$MIHOMO_GZ"
-          # Record download size and note: SHA-256 verification occurs in artifact
-          # generation steps (see: Capture mihomo measurements, Build Fedora RPMs)
-          DOWNLOAD_SIZE=$(stat -c%s "$MIHOMO_GZ")
-          echo "MIHOMO_DOWNLOAD_BYTES=$DOWNLOAD_SIZE" > /tmp/mihomo-sha256.env
-          echo "MIHOMO_DOWNLOAD_BYTES=$DOWNLOAD_SIZE" >> $GITHUB_ENV
-          echo "Downloaded mihomo v1.19.36: $DOWNLOAD_SIZE bytes"
-          # Extract binary from archive
-          # (archive contains single binary mihomo; gunzip in-place then chmod)
-          gunzip -f "$MIHOMO_GZ"
-          # The .gz suffix remains; rename to .tar.gz convention for clarity
-          mv -f "${MIHOMO_GZ%.*}" /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.tar.gz
-          chmod 0755 /tmp/mihomo-pin/mihomo
-          MIHOMO_BIN="/tmp/mihomo-pin/mihomo"
-          # Record binary size for downstream SHA-256SUMS generation
-          BIN_SIZE=$(stat -c%s "$MIHOMO_BIN")
-          echo "MIHOMO_BIN_BYTES=$BIN_SIZE" > /tmp/mihomo-sha256.env
-          echo "MIHOMO_BIN_BYTES=$BIN_SIZE" >> $GITHUB_ENV
-          echo "Extracted mihomo v1.19.36: $BIN_SIZE bytes"
-          # Create .gz file for packaging (re-compress already-extracted binary)
-          gzip -c "$MIHOMO_BIN" > /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz
-          # Emit SHA-256 line used by downstream sha256sum -c - in subshell
-          BIN_SHA=$(sha256sum "$MIHOMO_BIN" | awk '{print $1}')
-          echo "MIHOMO_BIN_SHA=$BIN_SHA" > /tmp/mihomo-sha256.env
-          echo "MIHOMO_BIN_SHA=$BIN_SHA" >> $GITHUB_ENV
-          echo "Verified mihomo binary from official MetaCubeX release: $BIN_SHA"
-
+          # Fetch upstream v1.19.36 into scratch dir (no repo bloat, no submodule auth traps)
+          MIHOMO_BUILD="/tmp/mihomo-build"
+          git -C "$MIHOMO_BUILD" init || git clone --depth 1 --branch v1.19.36 https://github.com/MetaCubeX/mihomo.git "$MIHOMO_BUILD"
+          # Build mihomo binary (no gVisor tag)
+          go build -trimpath -ldflags="-s -w" -tags '!with_gvisor' -o "$MIHOMO_BUILD/mihomo".
+          # Record output SHA-256 (real output hash, not self-hashed)
+          ACTUAL_SHA256="$(sha256sum "$MIHOMO_BUILD/mihomo" | awk '{print $1}')"
+          echo "NEW_MIHOMO_SHA256=$ACTUAL_SHA256" >> $GITHUB_ENV
+          echo "MIHOMO_BIN=$MIHOMO_BUILD/mihomo" >> $GITHUB_ENV
+          echo "Built mihomo v1.19.36: sha256=$ACTUAL_SHA256"
       - name: Capture mihomo measurements as artifact (before TUN gate)
         run: |
           set -euo pipefail
