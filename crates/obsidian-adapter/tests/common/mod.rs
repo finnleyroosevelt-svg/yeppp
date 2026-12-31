@@ -953,7 +953,7 @@ const KECCAK_ROTATIONS: [[u32; 5]; 5] = [
 ];
 
 fn keccak_f1600(state: &mut [u64; 25]) {
-    for round in 0..24 {
+    for &rc in &KECCAK_ROUND_CONSTANTS {
         let mut c = [0u64; 5];
         for x in 0..5 {
             c[x] = state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20];
@@ -981,7 +981,7 @@ fn keccak_f1600(state: &mut [u64; 25]) {
                     b[x + 5 * y] ^ ((!b[(x + 1) % 5 + 5 * y]) & b[(x + 2) % 5 + 5 * y]);
             }
         }
-        state[0] ^= KECCAK_ROUND_CONSTANTS[round];
+        state[0] ^= rc;
     }
 }
 
