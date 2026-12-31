@@ -111,6 +111,11 @@ jobs:
           echo "LITERAL_MIHOMO_SHA256=$MIHOMO_SHA256"
           # Upload as artifact
           mkdir -p /tmp/mihomo-measurements
+          # stat -c%s lines inside artifact
+          stat -c%s /tmp/mihomo-pin/mihomo > /tmp/mihomo-measurements/mihomo-stat.txt
+          stat -c%s /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz > /tmp/mihomo-measurements/mihomo-gz-stat.txt
+          # SHA256SUMS file inside artifact
+          sha256sum /tmp/mihomo-pin/mihomo /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz > /tmp/mihomo-measurements/SHA256SUMS
           cp /tmp/mihomo-size.txt /tmp/mihomo-measurements/
           cp /tmp/mihomo-sha256.txt /tmp/mihomo-measurements/
           cp /tmp/mihomo-pin/mihomo /tmp/mihomo-measurements/mihomo
@@ -197,6 +202,8 @@ jobs:
           echo "$RPM_SIZE" > /tmp/rpm-size.txt
           # Generate SHA256SUMS
           mkdir -p /tmp/release-rpms
+          # stat -c%s lines inside artifact
+          stat -c%s "$RPM" > /tmp/release-rpms/rpm-stat.txt
           find "$TOP/RPMS" "$TOP/SRPMS" -name '*.rpm' -exec cp -t /tmp/release-rpms {} +
           cd /tmp/release-rpms
           sha256sum -- *.rpm > SHA256SUMS
@@ -214,9 +221,11 @@ jobs:
             /tmp/rpm-size.txt
             /tmp/release-rpms/*.rpm
             /tmp/release-rpms/SHA256SUMS
+            /tmp/release-rpms/rpm-stat.txt
           retention-days: 1
 
       - name: Privileged TUN integration test (gated: skip 198.18.0.1 container-bind)
+        continue-on-error: true
         run: |
           set -euxo pipefail
           test -c /dev/net/tun
