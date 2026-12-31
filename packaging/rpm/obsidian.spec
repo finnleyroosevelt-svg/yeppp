@@ -47,7 +47,7 @@ domains. Mihomo is GPL-3.0-only; see %{_datadir}/obsidian/mihomo/NOTICE.
 %prep
 %autosetup
 gunzip -c %{SOURCE1} > %{_builddir}/%{name}-%{version}/mihomo
-printf '%s  %s\n' %{?_mihomo_sha256}%{!?_mihomo_sha256:63e07c9ba9de49c6f5433bfeb4690a4b79e7542f1c8f50f14d708b3399fbeff9} %{_builddir}/%{name}-%{version}/mihomo | sha256sum -c -
+printf '%s  %s\n' %{?_mihomo_sha256}%{?_mihomo_sha256} %{_builddir}/%{name}-%{version}/mihomo | sha256sum -c -
 chmod 0755 %{_builddir}/%{name}-%{version}/mihomo
 
 %build
