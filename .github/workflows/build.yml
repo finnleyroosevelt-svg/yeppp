@@ -165,6 +165,57 @@ jobs:
           fi
           exit 0
 
+      - name: Build Fedora RPMs from committed source archive (tar)
+        run: |
+          set -euo pipefail
+          TOP="$RPMBUILD_TOPDIR"
+          rm -rf "$TOP"
+          mkdir -p "$TOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+            --exclude='./.git' --exclude='./target' --exclude='./.worktrees' \
+            --transform "s,^\\.,obsidian-${PRODUCT_VERSION}," \
+            -czf "$TOP/SOURCES/obsidian-${PRODUCT_VERSION}.tar.gz" .
+          test -s "$TOP/SOURCES/obsidian-${PRODUCT_VERSION}.tar.gz"
+          cp packaging/rpm/obsidian.spec "$TOP/SPECS/obsidian.spec"
+          cp /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz "$TOP/SOURCES/"
+          if [ -z "${NEW_MIHOMO_SHA256:-}" ] && [ -f /tmp/mihomo-sha256.env ]; then
+            . /tmp/mihomo-sha256.env
+          fi
+          rpmbuild --define "_topdir $TOP" --define "_mihomo_sha256 $NEW_MIHOMO_SHA256" -ba "$TOP/SPECS/obsidian.spec"
+          test -n "$(find "$TOP/RPMS" -name 'obsidian-*.rpm' -print -quit)"
+          test -n "$(find "$TOP/SRPMS" -name 'obsidian-*.src.rpm' -print -quit)"
+
+      - name: Capture RPM measurements as artifact
+        run: |
+          set -euo pipefail
+          TOP="$RPMBUILD_TOPDIR"
+          RPM=$(find "$TOP/RPMS" -name 'obsidian-*.rpm' ! -name '*debuginfo*' ! -name '*debugsource*' -print -quit)
+          test -n "$RPM"
+          RPM_SIZE=$(stat -c%s "$RPM")
+          echo "RPM_STAT_BYTES=$RPM_SIZE"
+          echo "RPM_FILE=$RPM"
+          echo "$RPM_SIZE" > /tmp/rpm-size.txt
+          # Generate SHA256SUMS
+          mkdir -p /tmp/release-rpms
+          find "$TOP/RPMS" "$TOP/SRPMS" -name '*.rpm' -exec cp -t /tmp/release-rpms {} +
+          cd /tmp/release-rpms
+          sha256sum -- *.rpm > SHA256SUMS
+          echo "=== SHA256SUMS ==="
+          cat SHA256SUMS
+          echo "=== RPM MEASUREMENTS ==="
+          echo "LITERAL_RPM_BYTES=$RPM_SIZE"
+          echo "LITERAL_RPM_FILE=$(basename "$RPM")"
+
+      - name: Upload RPM measurements artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpm-measurements-${{ env.PRODUCT_VERSION }}
+          path: |
+            /tmp/rpm-size.txt
+            /tmp/release-rpms/*.rpm
+            /tmp/release-rpms/SHA256SUMS
+          retention-days: 1
+
       - name: Privileged TUN integration test (gated: skip 198.18.0.1 container-bind)
         run: |
           set -euxo pipefail
