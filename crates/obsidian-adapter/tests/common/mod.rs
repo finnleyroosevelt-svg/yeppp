@@ -900,7 +900,7 @@ fn vmess_parse_header(header: &[u8]) -> Option<VmessHeader> {
         1 if header.len() >= 49 => {
             Ipv4Addr::new(header[41], header[42], header[43], header[44]).to_string()
         }
-        3 if header.len() >= 63 => {
+        3 if header.len() >= 61 => {
             let mut o = [0u8; 16];
             o.copy_from_slice(&header[41..57]);
             Ipv6Addr::from(o).to_string()
@@ -915,6 +915,131 @@ fn vmess_parse_header(header: &[u8]) -> Option<VmessHeader> {
         _ => return None,
     };
     Some((body_iv, body_key, response_v, security, host, port))
+}
+
+const KECCAK_ROUND_CONSTANTS: [u64; 24] = [
+    0x0000000000000001,
+    0x0000000000008082,
+    0x800000000000808a,
+    0x8000000080008000,
+    0x000000000000808b,
+    0x0000000080000001,
+    0x8000000080008081,
+    0x8000000000008009,
+    0x000000000000008a,
+    0x0000000000000088,
+    0x0000000080008009,
+    0x000000008000000a,
+    0x000000008000808b,
+    0x800000000000008b,
+    0x8000000000008089,
+    0x8000000000008003,
+    0x8000000000008002,
+    0x8000000000000080,
+    0x000000000000800a,
+    0x800000008000000a,
+    0x8000000080008081,
+    0x8000000000008080,
+    0x0000000080000001,
+    0x8000000080008008,
+];
+
+const KECCAK_ROTATIONS: [[u32; 5]; 5] = [
+    [0, 36, 3, 41, 18],
+    [1, 44, 10, 45, 2],
+    [62, 6, 43, 15, 61],
+    [28, 55, 25, 21, 56],
+    [27, 20, 39, 8, 14],
+];
+
+fn keccak_f1600(state: &mut [u64; 25]) {
+    for round in 0..24 {
+        let mut c = [0u64; 5];
+        for x in 0..5 {
+            c[x] = state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20];
+        }
+        let mut d = [0u64; 5];
+        for x in 0..5 {
+            d[x] = c[(x + 4) % 5] ^ c[(x + 1) % 5].rotate_left(1);
+        }
+        for y in 0..5 {
+            for x in 0..5 {
+                state[x + 5 * y] ^= d[x];
+            }
+        }
+        let mut b = [0u64; 25];
+        for y in 0..5 {
+            for x in 0..5 {
+                let nx = y;
+                let ny = (2 * x + 3 * y) % 5;
+                b[nx + 5 * ny] = state[x + 5 * y].rotate_left(KECCAK_ROTATIONS[x][y]);
+            }
+        }
+        for y in 0..5 {
+            for x in 0..5 {
+                state[x + 5 * y] =
+                    b[x + 5 * y] ^ ((!b[(x + 1) % 5 + 5 * y]) & b[(x + 2) % 5 + 5 * y]);
+            }
+        }
+        state[0] ^= KECCAK_ROUND_CONSTANTS[round];
+    }
+}
+
+struct Shake128 {
+    state: [u64; 25],
+    buf: [u8; 168],
+    pos: usize,
+}
+
+impl Shake128 {
+    fn new(seed: &[u8]) -> Self {
+        let mut state = [0u64; 25];
+        let mut block = [0u8; 168];
+        let mut off = 0usize;
+        for &byte in seed {
+            block[off] = byte;
+            off += 1;
+            if off == 168 {
+                for i in 0..21 {
+                    let mut lane = [0u8; 8];
+                    lane.copy_from_slice(&block[i * 8..i * 8 + 8]);
+                    state[i] ^= u64::from_le_bytes(lane);
+                }
+                keccak_f1600(&mut state);
+                block = [0u8; 168];
+                off = 0;
+            }
+        }
+        block[off] ^= 0x1f;
+        block[167] ^= 0x80;
+        for i in 0..21 {
+            let mut lane = [0u8; 8];
+            lane.copy_from_slice(&block[i * 8..i * 8 + 8]);
+            state[i] ^= u64::from_le_bytes(lane);
+        }
+        keccak_f1600(&mut state);
+        Shake128 {
+            state,
+            buf: [0u8; 168],
+            pos: 168,
+        }
+    }
+
+    fn next_u16(&mut self) -> u16 {
+        let mut out = [0u8; 2];
+        for b in out.iter_mut() {
+            if self.pos >= 168 {
+                for i in 0..21 {
+                    self.buf[i * 8..i * 8 + 8].copy_from_slice(&self.state[i].to_le_bytes());
+                }
+                self.pos = 0;
+                keccak_f1600(&mut self.state);
+            }
+            *b = self.buf[self.pos];
+            self.pos += 1;
+        }
+        u16::from_be_bytes(out)
+    }
 }
 
 async fn vmess_handle(
@@ -1003,12 +1128,16 @@ async fn vmess_handle(
     };
     let mut c_count: u16 = 0;
     let mut s_count: u16 = 0;
+    // sing-vmess masks the 2-byte chunk length with a SHAKE128 stream seeded by the body IV.
+    let mut client_mask = Shake128::new(&body_iv);
+    let mut server_mask = Shake128::new(&resp_iv);
     loop {
         let mut lenbuf = [0u8; 2];
         if stream.read_exact(&mut lenbuf).await.is_err() {
             break;
         }
-        let frame_len = u16::from_be_bytes(lenbuf) as usize;
+        let masked_len = u16::from_be_bytes(lenbuf);
+        let frame_len = (masked_len ^ client_mask.next_u16()) as usize;
         if !(16..=(1 << 14)).contains(&frame_len) {
             break;
         }
@@ -1029,7 +1158,8 @@ async fn vmess_handle(
         if cmd == 2 {
             datagrams.fetch_add(1, Ordering::SeqCst);
         }
-        let out_len = (out_ct.len() as u16).to_be_bytes();
+        let masked_out_len = (out_ct.len() as u16) ^ server_mask.next_u16();
+        let out_len = masked_out_len.to_be_bytes();
         if stream.write_all(&out_len).await.is_err() || stream.write_all(&out_ct).await.is_err() {
             break;
         }
