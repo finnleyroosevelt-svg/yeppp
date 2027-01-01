@@ -60,10 +60,7 @@ pub fn select_listener_fd(target: &str) -> Option<i32> {
         0
     } else {
         // Find matching name; fall back to index 0 if not found.
-        names
-            .iter()
-            .position(|n| n == target)
-            .unwrap_or(0)
+        names.iter().position(|n| n == target).unwrap_or(0)
     };
     if idx >= count {
         return None;
@@ -128,9 +125,7 @@ pub async fn run_server(socket_path: &str, core: Arc<DaemonCore>) -> Result<()> 
             .or_else(|| select_listener_fd("obsidianctl"))
             .unwrap_or(SD_LISTEN_FDS_START);
         use std::os::unix::io::FromRawFd;
-        let std_listener = unsafe {
-            std::os::unix::net::UnixListener::from_raw_fd(fd_idx)
-        };
+        let std_listener = unsafe { std::os::unix::net::UnixListener::from_raw_fd(fd_idx) };
         tokio::net::UnixListener::from_std(std_listener).map_err(ObsidianError::Io)?
     } else {
         // Refuse to replace a live daemon's socket; remove only a stale socket.
@@ -321,7 +316,10 @@ mod tests {
         // When LISTEN_FDS=1 and LISTEN_PID matches current PID, activation is on.
         let _ = env::set_var("LISTEN_FDS", "1");
         let _ = env::set_var("LISTEN_PID", std::process::id().to_string());
-        assert!(is_socket_activated(), "matching PID + LISTEN_FDS=1 => activated");
+        assert!(
+            is_socket_activated(),
+            "matching PID + LISTEN_FDS=1 => activated"
+        );
         // Cleanup
         let _ = env::remove_var("LISTEN_FDS");
         let _ = env::remove_var("LISTEN_PID");
@@ -354,7 +352,10 @@ mod tests {
         // LISTEN_FDS=3 means 3 fds, activation on if PID matches.
         let _ = env::set_var("LISTEN_FDS", "3");
         let _ = env::set_var("LISTEN_PID", std::process::id().to_string());
-        assert!(is_socket_activated(), "matching PID + LISTEN_FDS=3 => activated");
+        assert!(
+            is_socket_activated(),
+            "matching PID + LISTEN_FDS=3 => activated"
+        );
         // Cleanup
         let _ = env::remove_var("LISTEN_FDS");
         let _ = env::remove_var("LISTEN_PID");
@@ -365,7 +366,10 @@ mod tests {
         // LISTEN_FDS=abc (non-numeric) => not activated.
         let _ = env::set_var("LISTEN_FDS", "abc");
         let _ = env::set_var("LISTEN_PID", std::process::id().to_string());
-        assert!(!is_socket_activated(), "non-numeric LISTEN_FDS => not activated");
+        assert!(
+            !is_socket_activated(),
+            "non-numeric LISTEN_FDS => not activated"
+        );
         // Cleanup
         let _ = env::remove_var("LISTEN_FDS");
         let _ = env::remove_var("LISTEN_PID");
@@ -397,7 +401,10 @@ mod tests {
     fn test_listen_fd_names_parsed() {
         let _ = env::set_var("LISTEN_FDNAMES", "obsidian:obsidianctl");
         let names = listen_fd_names();
-        assert_eq!(names, vec!["obsidian".to_string(), "obsidianctl".to_string()]);
+        assert_eq!(
+            names,
+            vec!["obsidian".to_string(), "obsidianctl".to_string()]
+        );
         let _ = env::remove_var("LISTEN_FDNAMES");
     }
 
@@ -405,7 +412,10 @@ mod tests {
     fn test_select_listener_fd_not_activated() {
         let _ = env::remove_var("LISTEN_FDS");
         let _ = env::remove_var("LISTEN_PID");
-        assert!(select_listener_fd("obsidian").is_none(), "not activated => None");
+        assert!(
+            select_listener_fd("obsidian").is_none(),
+            "not activated => None"
+        );
     }
 
     #[test]
@@ -435,7 +445,10 @@ mod tests {
         let _ = env::set_var("LISTEN_PID", std::process::id().to_string());
         let _ = env::set_var("LISTEN_FDNAMES", "obsidianctl:obsidian");
         // idx=1 but count=1 => out of bounds => None
-        assert!(select_listener_fd("obsidian").is_none(), "out of bounds => None");
+        assert!(
+            select_listener_fd("obsidian").is_none(),
+            "out of bounds => None"
+        );
         let _ = env::remove_var("LISTEN_FDS");
         let _ = env::remove_var("LISTEN_PID");
         let _ = env::remove_var("LISTEN_FDNAMES");
