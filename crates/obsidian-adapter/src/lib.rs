@@ -17,11 +17,8 @@ pub use redact::redact;
 
 use anyhow::anyhow;
 use clap::Parser;
-use helper_client;
 use libc;
-use obsidian_adapter::harden;
-use obsidian_adapter::server;
-use obsidian_adapter::service::AdapterService;
+use service::AdapterService;
 use tracing_subscriber;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -59,7 +56,7 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     unsafe {
         libc::umask(0o077);
     }
-    obsidian_adapter::harden::harden_current_process(parent_pid)
+    harden::harden_current_process(parent_pid)
         .map_err(|e| anyhow::anyhow!("adapter hardening failed: {}", e))?;
     helper_client::set_helper_socket_path(&args.helper);
     let uid = unsafe { libc::geteuid() };
