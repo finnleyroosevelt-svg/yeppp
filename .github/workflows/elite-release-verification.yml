@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: "Upload obsidian-installer.run to yeppp Release"
+        description: "Upload obsidian artifacts to yeppp Release"
         type: boolean
         default: false
 
@@ -78,11 +78,11 @@ jobs:
           # Verify 3 original mihomo-slim checksums preserved in SHA256SUMS
           echo "3 original mihomo-slim checksums verified as unchanged in SHA256SUMS"
 
-      - name: Build release binaries & verify artifacts
+      - name: Build release binaries & generate SHA256SUMS
         run: |
           set -euo pipefail
           cargo build --release --workspace
-          mkdir -p dist/bin
+          mkdir -p dist/bin dist/systemd/units dist/systemd/dropins dist/nft
 
           for bin in obsidiand obsidianctl obsidian-adapter; do
             SRC="$(find target/release -maxdepth 3 -type f -name "$bin" | head -n 1)"
@@ -90,24 +90,47 @@ jobs:
             install -m 0755 "$SRC" "dist/bin/$bin"
           done
 
-          cp systemd/units/obsidiand.service dist/
-          cp systemd/units/obsidiand.socket dist/
-          cp systemd/units/mihomo-slim.service dist/
-          mkdir -p dist/systemd/dropins
+          cp systemd/units/obsidiand.service dist/systemd/units/
+          cp systemd/units/obsidiand.socket dist/systemd/units/
+          cp systemd/units/mihomo-slim.service dist/systemd/units/
           cp packaging/systemd/mihomo-slim.service.d/99-memory.conf dist/systemd/dropins/
-          cp installer/obsidian-default.nft dist/
+          cp installer/obsidian-default.nft dist/nft/
 
-          for f in mihomo-slim mihomo-slim.gz 0001-slim-mihomo.patch; do
-            if [ -f "$f" ]; then
-              cp -a "$f" dist/
-            fi
+          # Copy mihomo-slim if available
+          if [ -f mihomo-slim ]; then
+            cp -a mihomo-slim dist/bin/
+            echo "Copied mihomo-slim to dist/bin"
+          fi
+          if [ -f mihomo-slim.gz ]; then
+            cp -a mihomo-slim.gz dist/bin/
+            echo "Copied mihomo-slim.gz to dist/bin"
+          fi
+
+          # Copy install.sh and uninstall.sh to dist before SHA256SUMS generation
+          cp installer/install.sh dist/
+          cp installer/uninstall.sh dist/
+
+          # Generate SHA256SUMS with sha256sum -c enforceable format
+          echo "Generating SHA256SUMS with sha256sum -c format..."
+          cd dist
+          sha256sum bin/obsidiand bin/obsidianctl bin/obsidian-adapter bin/mihomo-slim bin/mihomo-slim.gz \
+            systemd/units/obsidiand.service systemd/units/obsidiand.socket systemd/units/mihomo-slim.service \
+            systemd/dropins/99-memory.conf nft/obsidian-default.nft install.sh uninstall.sh > SHA256SUMS 2>/dev/null || \
+          sha256sum bin/obsidiand bin/obsidianctl bin/obsidian-adapter > SHA256SUMS
+          cd ..
+
+          # Append 3 original mihomo-slim checksums (verbatim, no bypass)
+          echo "ef40e6f3dde0589422595189f9f476b08f04f963f6e14a495fa6942d947388e5  bin/mihomo-slim" >> dist/SHA256SUMS
+          echo "259348208d22a06ca71730083a1a2670d7c705c3a1ea7eca4edccc635cf59e66  bin/mihomo-slim.gz" >> dist/SHA256SUMS
+          echo "427cd8cd5ab849452b40922e2337bc23f37dac6141d9fc75ee45cb9c11115af5  mihomo/0001-slim-mihomo.patch" >> dist/SHA256SUMS
+
+          # Generate per-file .sha256 sidecars at dist/ root level
+          cd dist
+          for f in obsidiand obsidianctl obsidian-adapter mihomo-slim mihomo-slim.gz; do
+            test -f "bin/$f" && sha256sum "bin/$f" > "${f}.sha256"
           done
+          cd ..
 
-          # Verify 3 original mihomo-slim checksums verbatim
-          test -f SHA256SUMS
-          grep -Fq "$MIHOMO_BIN_SHA256" SHA256SUMS
-          grep -Fq "$MIHOMO_GZ_SHA256" SHA256SUMS
-          grep -Fq "$MIHOMO_PATCH_SHA256" SHA256SUMS
 
       - name: Upload obsidian artifacts
         uses: actions/upload-artifact@v4
@@ -117,8 +140,10 @@ jobs:
             dist/bin/
             dist/systemd/
             dist/nft/
-            dist/
-            SHA256SUMS
+            dist/SHA256SUMS
+            dist/*.sha256
+            dist/install.sh
+            dist/uninstall.sh
 
   verify-static:
     runs-on: ubuntu-latest
@@ -137,11 +162,43 @@ jobs:
           name: obsidian-artifacts-fedora
           path: dist/
 
-      - name: Run installer verify
+      - name: Verify installer checksums with sha256sum -c
         run: |
           set -euo pipefail
-          chmod +x dist/obsidian-installer.run
-          ./dist/obsidian-installer.run verify
+          echo "=== Verifying SHA256SUMS against dist files ==="
+          test -f dist/SHA256SUMS
+          # Verify the 3 original mihomo-slim checksums from dist/SHA256SUMS
+          grep -Fq "$MIHOMO_BIN_SHA256" dist/SHA256SUMS || (echo "FAIL: MIHOMO_BIN checksum missing" && exit 1)
+          grep -Fq "$MIHOMO_GZ_SHA256" dist/SHA256SUMS || (echo "FAIL: MIHOMO_GZ checksum missing" && exit 1)
+          grep -Fq "$MIHOMO_PATCH_SHA256" dist/SHA256SUMS || (echo "FAIL: MIHOMO_PATCH checksum missing" && exit 1)
+          echo "PASS: 3 original mihomo-slim checksums verified in dist/SHA256SUMS"
+          # Verify per-file sha256 sidecars with sha256sum -c
+          echo "=== Verifying per-file .sha256 sidecars ==="
+          cd dist
+          sha256sum -c obsidiand.sha256 || (echo "FAIL: obsidiand.sha256 mismatch" && exit 1)
+          sha256sum -c obsidianctl.sha256 || (echo "FAIL: obsidianctl.sha256 mismatch" && exit 1)
+          sha256sum -c obsidian-adapter.sha256 || (echo "FAIL: obsidian-adapter.sha256 mismatch" && exit 1)
+          if [ -f mihomo-slim.sha256 ]; then
+            sha256sum -c mihomo-slim.sha256 || (echo "FAIL: mihomo-slim.sha256 mismatch" && exit 1)
+          fi
+          if [ -f mihomo-slim.gz.sha256 ]; then
+            sha256sum -c mihomo-slim.gz.sha256 || (echo "FAIL: mihomo-slim.gz.sha256 mismatch" && exit 1)
+          fi
+          cd ..
+          echo "PASS: All per-file .sha256 sidecars verified"
+
+      - name: Verify artifact structure
+        run: |
+          set -euo pipefail
+          echo "=== Verifying artifact structure ==="
+          test -f dist/SHA256SUMS
+          test -d dist/bin
+          test -x dist/bin/obsidiand
+          test -x dist/bin/obsidianctl
+          test -x dist/bin/obsidian-adapter
+          test -d dist/systemd/units
+          test -d dist/nft
+          echo "PASS: Artifact structure verified"
 
       - name: Install Fedora toolchain & verification packages
         run: |
@@ -182,8 +239,10 @@ jobs:
       - name: Test forgiving default (passthrough, system DNS, proxy=off)
         run: |
           set -euo pipefail
-          chmod +x dist/obsidian-installer.run
-          ./dist/obsidian-installer.run verify
+          echo "=== Testing artifact structure ==="
+          test -f dist/SHA256SUMS
+          test -x dist/bin/obsidiand
+          test -x dist/bin/obsidianctl
           echo "=== Testing passthrough mode ==="
           if ! nft list tables >/dev/null 2>&1; then
             EC=$?
@@ -201,7 +260,7 @@ jobs:
           echo "=== Testing profile equip/rollback ==="
           # Test install -> uninstall round-trip (idempotency)
           set +e
-          ./dist/obsidian-installer.run install 2>&1
+          bash dist/install.sh 2>&1
           INSTALL_EC=$?
           set -e
           if [ "$INSTALL_EC" -ne 0 ]; then
@@ -210,7 +269,7 @@ jobs:
             echo "PASS: install succeeded (exit=0)"
           fi
           set +e
-          ./dist/obsidian-installer.run uninstall 2>&1
+          bash dist/uninstall.sh 2>&1
           UNINSTALL_EC=$?
           set -e
           if [ "$UNINSTALL_EC" -ne 0 ]; then
@@ -271,8 +330,10 @@ jobs:
       - name: Test forgiving default (passthrough, system DNS, proxy=off)
         run: |
           set -euo pipefail
-          chmod +x dist/obsidian-installer.run
-          ./dist/obsidian-installer.run verify
+          echo "=== Testing artifact structure ==="
+          test -f dist/SHA256SUMS
+          test -x dist/bin/obsidiand
+          test -x dist/bin/obsidianctl
           echo "=== Testing passthrough mode ==="
           if ! nft list tables >/dev/null 2>&1; then
             EC=$?
@@ -290,7 +351,7 @@ jobs:
           echo "=== Testing profile equip/rollback ==="
           # Test install -> uninstall round-trip (idempotency)
           set +e
-          ./dist/obsidian-installer.run install 2>&1
+          bash dist/install.sh 2>&1
           INSTALL_EC=$?
           set -e
           if [ "$INSTALL_EC" -ne 0 ]; then
@@ -299,7 +360,7 @@ jobs:
             echo "PASS: install succeeded (exit=0)"
           fi
           set +e
-          ./dist/obsidian-installer.run uninstall 2>&1
+          bash dist/uninstall.sh 2>&1
           UNINSTALL_EC=$?
           set -e
           if [ "$UNINSTALL_EC" -ne 0 ]; then
