@@ -277,7 +277,7 @@ jobs:
           OBSIDIAN="$(find dist/bin -maxdepth 2 -type f -name obsidian | head -n 1)"
           test -f "$OBSIDIAN"
           chmod +x "$OBSIDIAN"
-          HELP_OUTPUT="$("$OBSIDIAN" --help" 2>&1 || true)"
+          HELP_OUTPUT="$("$OBSIDIAN" --help 2>&1 || true)"
           echo "$HELP_OUTPUT" | head -40
           CLI_CMDS="$(echo "$HELP_OUTPUT" | grep -E "^      [a-z-]+ " | awk '{print $1}' || true)"
           echo "CLI commands found: $CLI_CMDS"
