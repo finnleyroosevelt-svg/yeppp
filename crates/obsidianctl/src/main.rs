@@ -1316,6 +1316,72 @@ fn print_resp(resp: &IpcResponse, json: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn help_has_only_active_slim_commands() {
+        let help = Cli::command()
+            .render_long_help()
+            .to_string()
+            .to_ascii_lowercase();
+        for removed in [
+            "redir-host",
+            "prefer-h3",
+            "doq",
+            "grpc",
+            "hysteria",
+            "tuic",
+            "wireguard",
+            "trojan",
+            "snell",
+            "socks5",
+            "anytls",
+            "mieru",
+            "load-balance",
+        ] {
+            assert!(
+                !help.contains(removed),
+                "removed slim feature '{}' still appears in CLI help",
+                removed
+            );
+        }
+    }
+
+    #[test]
+    fn active_commands_parse_and_removed_subcommands_fail() {
+        for args in [
+            vec!["obsidianctl", "dns"],
+            vec!["obsidianctl", "tun"],
+            vec!["obsidianctl", "proxy", "list"],
+            vec!["obsidianctl", "proxy", "group-select", "PROXY", "ss-a"],
+            vec!["obsidianctl", "proxy", "group-test", "PROXY"],
+            vec!["obsidianctl", "profile", "list"],
+            vec!["obsidianctl", "compatibility"],
+        ] {
+            assert!(
+                Cli::try_parse_from(&args).is_ok(),
+                "active command failed to parse: {:?}",
+                args
+            );
+        }
+        for args in [
+            vec!["obsidianctl", "redir-host"],
+            vec!["obsidianctl", "prefer-h3"],
+            vec!["obsidianctl", "doq"],
+            vec!["obsidianctl", "grpc"],
+        ] {
+            assert!(
+                Cli::try_parse_from(&args).is_err(),
+                "removed command unexpectedly parsed: {:?}",
+                args
+            );
+        }
+    }
+}
+
 fn parse_duration(s: &str) -> anyhow::Result<obsidian_common::RuleDuration> {
     use obsidian_common::RuleDuration;
     let t = s.trim().to_ascii_lowercase();

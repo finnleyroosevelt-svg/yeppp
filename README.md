@@ -15,11 +15,12 @@ Linux (45 primary, 44 where supported), implemented as a Rust workspace.
   operations into private Unix-controller calls, stores canonical profile YAML
   and performs transactional activation/rollback. It does not implement proxy
   protocols, DNS resolution, routing or packet processing.
-- `mihomo` - unmodified upstream binary at `/usr/libexec/obsidian/mihomo`
-  (GPL-3.0-only; see `packaging/mihomo/NOTICE`). Started externally by the
-  adapter with empty `CapEff` and `no_new_privs`. It is the only networking
-  engine; proxy protocols, DNS, proxy groups, routing rules and TUN packet
-  processing are executed by Mihomo.
+- `mihomo` - pruned slim build of upstream Mihomo v1.19.36 at
+  `/usr/libexec/obsidian/mihomo` (GPL-3.0-only; see `packaging/mihomo/NOTICE`
+  and `patches/0001-slim-mihomo.patch`). Started externally by the adapter with
+  empty `CapEff` and `no_new_privs`. It is the only networking engine; proxy
+  protocols, DNS, proxy groups, routing rules and TUN packet processing are
+  executed by Mihomo.
 - `obsidianctl` - CLI thin client that speaks typed IPC to the daemon.
 
 The legacy first-party networking engine runtime is removed. There is no fallback engine.
@@ -43,9 +44,10 @@ otherwise. See `docs/ui-api-contract.md` for the current API.
   empty capability sets, `no_new_privs`, and the single `/dev/net/tun`
   descriptor after spawn.
 - Mihomo is forced to `auto-route: false`, `auto-redirect: false`,
-  `auto-detect-interface: false`, `gso: false`, `stack: gvisor`,
+  `auto-detect-interface: false`, `gso: false`, `stack: system`,
   `dns-mode: disabled`. Automatic route/redirect takeover is rejected in
-  profiles.
+  profiles. Fake-IP is the standard DNS mode; `redir-host`, `prefer-h3` and
+  DoQ are rejected or removed in the slim build.
 - Controller is Unix-socket only: `external-controller` empty, no TCP/TLS/pipe
   controller, no secret dependency, private runtime directory `0700`, socket
   `0600`, no external UI/DoH servers or inbound listeners.
@@ -122,14 +124,20 @@ precedence over the file. Defaults are `/usr/bin/obsidian-adapter`,
 
 ## Networking capabilities
 
-Mihomo v1.19.36 executes Shadowsocks, VLESS and VMess (TCP/UDP, IPv4/IPv6,
-domain targets), proxy groups with group-specific selection, latency tests,
-DNS forwarding/caching, routing rules (DOMAIN, DOMAIN-SUFFIX, DOMAIN-KEYWORD,
-IP-CIDR/IP-CIDR6, port/protocol rules, RULE-SET, DIRECT/PROXY/REJECT/MATCH) and
-TUN packet processing. Runtime config generation rejects directives that
-conflict with Obsidian ownership (inbound listeners, `allow-lan`, controller
-or UI settings, transparent proxy, iptables ownership, TUN auto-redirect/GSO,
-non-gvisor stacks, `geo-auto-update`) and validates missing provider assets.
+Slim Mihomo v1.19.36 executes Shadowsocks, VLESS and VMess (TCP/UDP,
+IPv4/IPv6, domain targets, TCP/WS/TLS/uTLS/REALITY transports), proxy groups
+(`select`, `url-test`, `fallback`) with group-specific selection, latency
+tests, fake-IP DNS with hosts and DoH/DoT upstreams, routing rules (DOMAIN,
+DOMAIN-SUFFIX, DOMAIN-KEYWORD, IP-CIDR/IP-CIDR6, port/protocol rules,
+RULE-SET, DIRECT/PROXY/REJECT/MATCH) and TUN packet processing on the system
+stack. gRPC, Trojan, Snell, TUIC, Hysteria, WireGuard, SSH, Mieru, AnyTLS,
+SOCKS5/HTTP outbounds, XHTTP/SplitHTTP, ECH, mux/SIP003, gVisor/Redir/TPROXY,
+`redir-host`, DoQ, `prefer-h3`, load-balance/relay, embedded GEOIP/GEOSITE,
+sniffer and the dashboard/metrics/pprof endpoints are removed. Runtime config
+generation rejects directives that conflict with Obsidian ownership (inbound
+listeners, `allow-lan`, controller or UI settings, transparent proxy,
+iptables ownership, TUN auto-redirect/GSO, non-system stacks,
+`geo-auto-update`) and validates missing provider assets.
 
 `RoutingTest` performs a real TCP probe through an active TUN and reports the
 matched rule/chains observed in Mihomo `/connections`; it returns

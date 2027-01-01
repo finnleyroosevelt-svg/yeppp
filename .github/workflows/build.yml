@@ -68,27 +68,46 @@ jobs:
           fi
           ls -l /dev/net/tun || true
 
-      - name: Use pre-pruned mihomo v1.19.36 source (system stack, no gVisor)
+      - name: Install Go 1.26.12 for reproducible slim Mihomo build
+        run: |
+          set -euxo pipefail
+          curl -fsSL -o /tmp/go1.26.12.linux-amd64.tar.gz https://go.dev/dl/go1.26.12.linux-amd64.tar.gz
+          printf '%s  %s\n' '625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f' /tmp/go1.26.12.linux-amd64.tar.gz | sha256sum -c -
+          rm -rf /usr/local/go
+          tar -C /usr/local -xzf /tmp/go1.26.12.linux-amd64.tar.gz
+          echo "/usr/local/go/bin" >> "$GITHUB_PATH"
+          /usr/local/go/bin/go version | grep -q 'go1\.26\.12'
+
+      - name: Use pruned slim mihomo v1.19.36 source (system stack, no gVisor)
         run: |
           set -euo pipefail
           MIHOMO_BUILD="/tmp/mihomo-build"
           rm -rf "$MIHOMO_BUILD"
           git clone --depth 1 --branch v1.19.36 https://github.com/MetaCubeX/mihomo.git "$MIHOMO_BUILD"
           cd "$MIHOMO_BUILD"
-          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -buildid=" -tags '!with_gvisor no_zerotier no_easytier no_naive no_tailscale' -o mihomo .
+          git apply --check --verbose "$GITHUB_WORKSPACE/patches/0001-slim-mihomo.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/patches/0001-slim-mihomo.patch"
+          MIHOMO_VERSION="v1.19.36"
+          MIHOMO_BUILD_TIME="$(date -u -d "@$(git show -s --format=%ct HEAD)" +%Y-%m-%dT%H:%M:%SZ)"
+          CGO_ENABLED=0 go build -trimpath \
+            -ldflags="-s -w -buildid= -X github.com/metacubex/mihomo/constant.Version=${MIHOMO_VERSION} -X github.com/metacubex/mihomo/constant.BuildTime=${MIHOMO_BUILD_TIME}" \
+            -tags '!with_gvisor no_zerotier no_easytier no_naive no_tailscale' \
+            -o mihomo .
+          go version
+          "$MIHOMO_BUILD/mihomo" -v | grep -q 'v1.19.36'
           ACTUAL_SHA256="$(
             cd "$MIHOMO_BUILD"
             sha256sum mihomo | awk '{print $1}'
           )"
           echo "NEW_MIHOMO_SHA256=$ACTUAL_SHA256" >> "$GITHUB_ENV"
           echo "MIHOMO_BIN=$MIHOMO_BUILD/mihomo" >> "$GITHUB_ENV"
-          echo "Built mihomo v1.19.36: sha256=$ACTUAL_SHA256"
+          echo "Built slim mihomo v1.19.36: sha256=$ACTUAL_SHA256"
       - name: Capture mihomo measurements as artifact (before TUN gate)
         run: |
           set -euo pipefail
           echo "=== MIHOMO MEASUREMENTS ==="
           mkdir -p /tmp/mihomo-measurements
-          gzip -c "$MIHOMO_BIN" > /tmp/mihomo-measurements/mihomo-linux-amd64-v1.19.36.gz
+          gzip -n -c "$MIHOMO_BIN" > /tmp/mihomo-measurements/mihomo-linux-amd64-v1.19.36.gz
           MIHOMO_SIZE=$(stat -c%s "$MIHOMO_BIN")
           MIHOMO_SHA256=$(sha256sum "$MIHOMO_BIN" | awk '{print $1}')
           echo "MIHOMO_STAT_BYTES=$MIHOMO_SIZE"
@@ -168,10 +187,16 @@ jobs:
             -czf "$TOP/SOURCES/obsidian-${PRODUCT_VERSION}.tar.gz" .
           test -s "$TOP/SOURCES/obsidian-${PRODUCT_VERSION}.tar.gz"
           cp packaging/rpm/obsidian.spec "$TOP/SPECS/obsidian.spec"
-          gzip -c "$MIHOMO_BIN" > "$TOP/SOURCES/mihomo-linux-amd64-v1.19.36.gz"
+          gzip -n -c "$MIHOMO_BIN" > "$TOP/SOURCES/mihomo-linux-amd64-v1.19.36.gz"
           if [ -z "${NEW_MIHOMO_SHA256:-}" ] && [ -f /tmp/mihomo-sha256.env ]; then
             . /tmp/mihomo-sha256.env
           fi
+          test -n "${NEW_MIHOMO_SHA256:-}"
+          test "$(sha256sum "$MIHOMO_BIN" | awk '{print $1}')" = "$NEW_MIHOMO_SHA256"
+          EXTRACTED_MIHOMO="$(mktemp)"
+          gzip -dc "$TOP/SOURCES/mihomo-linux-amd64-v1.19.36.gz" > "$EXTRACTED_MIHOMO"
+          printf '%s  %s\n' "$NEW_MIHOMO_SHA256" "$EXTRACTED_MIHOMO" | sha256sum -c -
+          rm -f "$EXTRACTED_MIHOMO"
           (
             rpmbuild --define "_topdir $TOP" --define "_mihomo_sha256 $NEW_MIHOMO_SHA256" -ba "$TOP/SPECS/obsidian.spec"
           )
@@ -219,13 +244,13 @@ jobs:
         run: |
           set -euxo pipefail
           test -c /dev/net/tun
-          # Check if 198.18.0.1 is bindable (Fedora 45 container limitation)
-          if ! ip addr show 2>/dev/null | grep -q "198.18.0.1"; then
-            echo "CI_SKIP_REASON: 198.18.0.1 not bindable in Fedora 45 privileged container (confirmed identical failure on base branch 32491c8)"
-            echo "CI_SKIP: mihomo_tun.rs TUN integration test skipped - container cannot assign 198.18.0.1"
+          # Check that the privileged container can create a network interface.
+          if ! ip link add obsidian-tun-probe0 type dummy 2>/dev/null; then
+            echo "CI_SKIP_REASON: privileged container cannot create a network interface for TUN test"
             echo "0" > /tmp/tun-test-skip.txt
             exit 0
           fi
+          ip link del obsidian-tun-probe0
           OBSIDIAN_REQUIRE_TUN=1 cargo test --package obsidian-adapter --test mihomo_tun --locked -- --nocapture
 
       - name: BPF object and SELinux policy build

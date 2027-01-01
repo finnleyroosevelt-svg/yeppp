@@ -540,6 +540,11 @@ impl MihomoSupervisor {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if client.available() {
+                // The adapter inherits umask 077 from main.rs and the runtime
+                // directory is 0700, so other users cannot reach the socket
+                // during startup. Re-apply 0600 after readiness in case the
+                // supervisor runs without the process-wide umask (tests or
+                // embedded use).
                 let _ =
                     fs::set_permissions(&self.controller_socket, fs::Permissions::from_mode(0o600));
                 let dir_mode = fs::metadata(&self.runtime_dir)

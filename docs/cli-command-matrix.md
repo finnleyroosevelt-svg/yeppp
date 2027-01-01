@@ -145,9 +145,12 @@ Status legend:
 ## Notes
 
 - Networking is controlled through the typed operations above, authorized by the
-  daemon and executed by obsidian-adapter + Mihomo. There is no separate
-  external-controller command group or legacy proxy
-  runtime.
+  daemon and executed by obsidian-adapter + slim Mihomo. There is no separate
+  external-controller command group or legacy proxy runtime.
+- The CLI has no commands or flags for features cut from the slim core
+  (redir-host, prefer-h3, DoQ, gRPC, removed proxy protocols/transports or
+  listener modes). DNS and proxy commands operate on the fake-IP/TUN path with
+  VLESS, VMess and Shadowsocks outbounds.
 - Mutating operations (rules, pending decisions, firewall reload/reconcile,
   network start/stop/restart, profile import/use/update/delete, proxy/group
   select, provider update, shutdown) require an admin peer; read-only lists,

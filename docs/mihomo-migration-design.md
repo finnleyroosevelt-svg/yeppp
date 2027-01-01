@@ -24,9 +24,9 @@ Obsidian remains the sole authority for TUN creation, interface configuration, r
 - Binary for Fedora 45 x86_64: mihomo-linux-amd64-v1.19.36.gz
 - SHA-256 of .gz asset: 05b3d60ccfd828ce62f5b70e1e24f15b8e4cda312e4795d82775ed3ce0c0ffcf
 - SHA-256 of unpacked binary: 63e07c9ba9de49c6f5433bfeb4690a4b79e7542f1c8f50f14d708b3399fbeff9
-- Binary version string: Mihomo Meta v1.19.36 linux amd64 with go1.26.12, tags: with_gvisor
+- Binary version string: Mihomo Meta v1.19.36 linux amd64 with go1.26.12, slim tags: no_naive, no_tailscale, no_zerotier, no_easytier
 - Controller protocol: Clash-compatible REST API over a private Unix socket only; TCP controller disabled
-- TUN implementation: sing-tun with gvisor stack, supports `file-descriptor`
+- TUN implementation: sing-tun with system stack (`!with_gvisor`), supports `file-descriptor`
 
 Supply-chain note: the repository's current default branch carries a different `LICENSE` file. That default-branch metadata does not describe the pinned release. The exact license for the immutable source commit being distributed is the license in the tagged source at commit `d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0`, which is GPL-3.0. Pin the release tag and commit above for all distribution and legal review. Do not copy or vendor upstream source code. An internal technical proof of concept may use an unmodified separately executed Mihomo binary; legal review remains a mandatory gate for any release or distribution.
 
@@ -62,7 +62,7 @@ Adapter responsibilities:
    - `tun.enable: true`
    - `tun.device: <obsidian tun name>`
    - `tun.file-descriptor: F`
-   - `tun.stack: gvisor`
+   - `tun.stack: system`
    - `tun.auto-route: false`
    - `tun.auto-redirect: false`
    - `tun.mtu: <mtu>`
@@ -118,7 +118,7 @@ Adapter (unprivileged, replaces the custom networking engine):
 
 Mihomo (unprivileged, separate binary):
 
-- Proxy protocol support: Shadowsocks, VLESS, VMess, and other Mihomo-supported protocols.
+- Proxy protocol support: Shadowsocks, VLESS and VMess with TCP/UDP, WebSocket, TLS/uTLS and REALITY. Removed slim features are rejected.
 - Proxy groups, node selection, latency testing.
 - DNS resolution and fake-IP handling as configured.
 - Routing rules evaluation.

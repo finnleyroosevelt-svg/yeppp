@@ -6,10 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::tempdir;
 
-const MIHOMO_GZ_SHA: &str = "05b3d60ccfd828ce62f5b70e1e24f15b8e4cda312e4795d82775ed3ce0c0ffcf";
-const MIHOMO_BIN_SHA: &str = "63e07c9ba9de49c6f5433bfeb4690a4b79e7542f1c8f50f14d708b3399fbeff9";
-const MIHOMO_URL: &str =
-    "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-v1.19.36.gz";
+// Pinned slim Mihomo v1.19.36 build produced by patches/0001-slim-mihomo.patch
+// with Go 1.26.12 and -X Version/BuildTime metadata.
+const MIHOMO_BIN_SHA: &str = "ef40e6f3dde0589422595189f9f476b08f04f963f6e14a495fa6942d947388e5";
 
 fn sha256_file(p: &Path) -> String {
     let out = Command::new("sha256sum")
@@ -26,45 +25,26 @@ fn ensure_mihomo() -> PathBuf {
     let _guard = MIHOMO_LOCK.lock().unwrap();
     if let Ok(v) = std::env::var("MIHOMO_BIN") {
         let p = PathBuf::from(v);
-        if p.exists() {
-            return p;
-        }
+        assert!(p.exists(), "MIHOMO_BIN does not exist: {}", p.display());
+        assert_eq!(
+            sha256_file(&p),
+            MIHOMO_BIN_SHA,
+            "MIHOMO_BIN does not match the pinned slim Mihomo build: {}",
+            p.display()
+        );
+        return p;
     }
     let cache = std::env::var("MIHOMO_CACHE")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/tmp/mihomo-v1.19.36"));
+        .unwrap_or_else(|_| PathBuf::from("/tmp/mihomo-v1.19.36-slim"));
     if cache.exists() && sha256_file(&cache) == MIHOMO_BIN_SHA {
         return cache;
     }
-    let gz = PathBuf::from(format!("{}.gz", cache.display()));
-    let status = Command::new("curl")
-        .args(["-fsSL", "-o"])
-        .arg(&gz)
-        .arg(MIHOMO_URL)
-        .status()
-        .expect("curl");
-    assert!(status.success(), "download failed");
-    assert_eq!(sha256_file(&gz), MIHOMO_GZ_SHA, "gz checksum mismatch");
-    let tmpbin = PathBuf::from(format!("{}.tmp", cache.display()));
-    let status = Command::new("bash")
-        .arg("-c")
-        .arg(format!(
-            "gunzip -c '{}' > '{}'",
-            gz.display(),
-            tmpbin.display()
-        ))
-        .status()
-        .expect("gunzip");
-    assert!(status.success(), "gunzip failed");
-    assert_eq!(
-        sha256_file(&tmpbin),
+    panic!(
+        "slim Mihomo v1.19.36 binary not found; set MIHOMO_BIN or place the pinned build (sha256 {}) at {}",
         MIHOMO_BIN_SHA,
-        "binary checksum mismatch"
+        cache.display()
     );
-    let _ = std::fs::remove_file(&cache);
-    std::fs::rename(&tmpbin, &cache).expect("rename");
-    let _ = std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o755));
-    cache
 }
 
 fn nobody_uid_gid() -> (u32, u32) {

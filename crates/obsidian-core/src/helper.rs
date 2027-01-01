@@ -518,7 +518,9 @@ fn create_tun(name: &str, mtu: u16, auto_route: bool) -> Result<RawFd, String> {
     let configure = (|| -> Result<(), String> {
         let mtu_s = mtu.to_string();
         run_ip(&["link", "set", "dev", name, "mtu", mtu_s.as_str()])?;
-        run_ip(&["addr", "replace", "172.19.0.1/30", "dev", name])?;
+        // Must match the adapter/runtime TUN IPv4 address. Mihomo derives its
+        // TUN address from dns.fake-ip-range (first address, /30).
+        run_ip(&["addr", "replace", "198.18.0.1/30", "dev", name])?;
         run_ip(&[
             "-6",
             "addr",

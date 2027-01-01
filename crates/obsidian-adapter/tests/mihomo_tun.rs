@@ -100,7 +100,7 @@ fn create_tun_real(name: &str, mtu: u16, auto_route: bool) -> Result<i32, String
     let configure = (|| -> Result<(), String> {
         let mtu_s = mtu.to_string();
         ip_ok(&["link", "set", "dev", name, "mtu", mtu_s.as_str()])?;
-        ip_ok(&["addr", "replace", "172.19.0.1/30", "dev", name])?;
+        ip_ok(&["addr", "replace", "198.18.0.1/30", "dev", name])?;
         ip_ok(&[
             "-6",
             "addr",

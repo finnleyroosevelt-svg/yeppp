@@ -14,7 +14,10 @@ use std::os::unix::io::RawFd;
 pub const TUN_FD: RawFd = 100;
 pub const DEFAULT_TUN_NAME: &str = "obsitun0";
 pub const DEFAULT_TUN_MTU: u16 = 1500;
-pub const TUN_INET4: &str = "172.19.0.1/30";
+// Mihomo derives the TUN IPv4 address from the first address of dns.fake-ip-range
+// (prefix /30). Keep the helper-owned TUN address aligned with that value.
+pub const TUN_INET4: &str = "198.18.0.1/30";
+pub const FAKE_IP_RANGE: &str = "198.18.0.1/16";
 pub const TUN_INET6: &str = "fd00:6f62:7369::1/126";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -319,8 +322,31 @@ fn build_dns(profile_dns: Option<&Value>) -> Result<(Mapping, DnsSummary), Strin
     ) {
         return Err("dns.fallback-filter must be a mapping".into());
     }
-    if !dns.contains_key(Value::String("enhanced-mode".to_string())) {
-        dns.insert(s("enhanced-mode"), s("redir-host"));
+    let enhanced_mode = non_empty_str(&dns, "enhanced-mode")?.unwrap_or_else(|| "fake-ip".into());
+    if !enhanced_mode.eq_ignore_ascii_case("fake-ip") {
+        return Err(format!(
+            "dns.enhanced-mode={} is unsupported; fake-ip is the standard DNS mode",
+            enhanced_mode
+        ));
+    }
+    dns.insert(s("enhanced-mode"), s("fake-ip"));
+    // Mihomo's parseTun uses the first address of fake-ip-range as the TUN IPv4
+    // address (prefix /30). Reject any mismatch with the helper-owned TUN
+    // address instead of letting Mihomo fail later with a bind error.
+    let tun_inet4_addr = TUN_INET4.split('/').next().unwrap_or("198.18.0.1");
+    match non_empty_str(&dns, "fake-ip-range")? {
+        Some(range) => {
+            let range_addr = range.split('/').next().unwrap_or("");
+            if range_addr != tun_inet4_addr {
+                return Err(format!(
+                    "dns.fake-ip-range must start at {} to match the Obsidian TUN address (got {})",
+                    tun_inet4_addr, range
+                ));
+            }
+        }
+        None => {
+            dns.insert(s("fake-ip-range"), s(FAKE_IP_RANGE));
+        }
     }
     if !dns.contains_key(Value::String("ipv6".to_string())) {
         dns.insert(s("ipv6"), b(false));

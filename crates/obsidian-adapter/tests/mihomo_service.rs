@@ -389,7 +389,7 @@ async fn dns_forwarding_caching_clear_and_ipv4_ipv6() {
     .await;
     let h = ServiceHarness::new();
     let yaml = format!(
-        "mode: rule\ndns:\n  enable: true\n  ipv6: true\n  enhanced-mode: redir-host\n  default-nameserver:\n    - 127.0.0.1:{port}\n  nameserver:\n    - 127.0.0.1:{port}\nrules:\n  - MATCH,DIRECT\n",
+        "mode: rule\ndns:\n  enable: true\n  ipv6: true\n  enhanced-mode: fake-ip\n  fake-ip-filter:\n    - service-dns.example\n  default-nameserver:\n    - 127.0.0.1:{port}\n  nameserver:\n    - 127.0.0.1:{port}\nrules:\n  - MATCH,DIRECT\n",
         port = mock.addr.port()
     );
     let imported = match h
@@ -411,6 +411,7 @@ async fn dns_forwarding_caching_clear_and_ipv4_ipv6() {
     match h.service.handle(EngineRequest::DnsStatus).await {
         EngineResponse::Dns(d) => {
             assert!(d.enable);
+            assert_eq!(d.enhanced_mode.as_deref(), Some("fake-ip"));
             assert!(d.nameservers.iter().any(|n| n.contains("127.0.0.1")));
         }
         other => panic!("dns status: {:?}", other),
