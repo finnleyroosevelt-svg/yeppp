@@ -1,40 +1,24 @@
 # Obsidian default nftables template (mode=passthrough)
-# This template is applied on install; rules are managed by obsidiand daemon
-# Mode: passthrough - deny unsolicited inbound, allow established/related + outbound, keep system DNS, proxy=off
+# Applied on install; rules managed by obsidiand daemon.
+# Mode: passthrough - deny unsolicited inbound, allow established/related +
+# outbound, keep system DNS, proxy=off. No host mutations.
 
-# Delete any existing obsidian tables (called by install.sh and uninstall.sh)
-# sudo nft delete table inet obsidian_test 2>/dev/null || true
-# sudo nft delete table inet obsidian 2>/dev/null || true
+# flush ruleset (done by install.sh/uninstall.sh, not in template)
 
-# Create the obsidian table with chains for input/output filtering
-# with passthrough mode: deny inbound unless established, allow outbound, allow DNS
 table inet obsidian {
-    # Set default policies: drop inbound, accept outbound
-    policy drop; policy accept;
-
     chain input {
         type filter hook input priority filter; policy drop;
-        counter packets 0 bytes 0
-        # Allow established/related connections (outbound return traffic)
         ct state established,related accept
-        # Allow loopback (system DNS, etc.)
         iif lo accept
-        # Block private network inbound from external (anti-spoof)
-        ip saddr 127.0.0.0/8 drop
-        # Reject other inbound
+        ip saddr 127.0.0.0/8 counter drop
         reject with icmpx type admin-prohibited
     }
 
     chain output {
         type filter hook output priority filter; policy accept;
-        counter packets 0 bytes 0
-        # Allow established/related connections (return traffic)
         ct state established,related accept
-        # Allow outbound DNS to system resolver
         oif lo accept
-        # Allow outbound to non-private destinations
+        ip daddr 127.0.0.0/16 counter drop
         ct state new accept
-        # Block proxy/SSRF to 127.0.0.1/16 from external
-        ip daddr 127.0.0.0/16 drop
     }
 }

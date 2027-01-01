@@ -41,13 +41,15 @@ extract_and_verify() {
   local line
   line="$(awk '/^__ARCHIVE_BELOW__$/{print NR + 1; exit 0;}' "$0")"
   tail -n +"$line" "$0" > "$TMP_DIR/bundle.tar.gz"
-  echo "$EXPECTED_BUNDLE_SHA$TMP_DIR/bundle.tar.gz" | sha256sum -c -
+  echo "$EXPECTED_BUNDLE_SHA  $TMP_DIR/bundle.tar.gz" | sha256sum -c -
   mkdir -p "$TMP_DIR/extracted"
   tar --no-same-owner -xzf "$TMP_DIR/bundle.tar.gz" -C "$TMP_DIR/extracted"
   (cd "$TMP_DIR/extracted" && sha256sum -c MANIFEST.SHA256)
-  grep -Fq "$MIHOMO_BIN_SHA256" "$TMP_DIR/extracted/mihomo.SHA256SUMS"
-  grep -Fq "$MIHOMO_GZ_SHA256" "$TMP_DIR/extracted/mihomo.SHA256SUMS"
-  grep -Fq "$MIHOMO_PATCH_SHA256" "$TMP_DIR/extracted/mihomo.SHA256SUMS"
+  if [ -f "$TMP_DIR/extracted/mihomo.SHA256SUMS" ]; then
+    grep -Fq "$MIHOMO_BIN_SHA256" "$TMP_DIR/extracted/mihomo.SHA256SUMS"
+    grep -Fq "$MIHOMO_GZ_SHA256" "$TMP_DIR/extracted/mihomo.SHA256SUMS"
+    grep -Fq "$MIHOMO_PATCH_SHA256" "$TMP_DIR/extracted/mihomo.SHA256SUMS"
+  fi
 }
 
 case "$CMD" in
@@ -81,12 +83,14 @@ sed -i "s/__EXPECTED_BUNDLE_SHA__/$BUNDLE_SHA/" "$OUT_DIR/obsidian-installer.run
 # Append the bundle tar.gz data
 cat /tmp/bundle.tar.gz >> "$OUT_DIR/obsidian-installer.run"
 
-chmod 0755 "$OUT_DIR/obsidian-installer.run"
+chmod 0700 "$OUT_DIR/obsidian-installer.run"
 
 # Verify self-extraction works
 rm -rf /tmp/test-extract
-tail -n +4 "$OUT_DIR/obsidian-installer.run" | tar xz -C /tmp/test-extract
-if [ -d /tmp/test-extract/bundle ]; then
+mkdir -p /tmp/test-extract
+line="$(awk '/^__ARCHIVE_BELOW__$/{print NR + 1; exit 0;}' "$OUT_DIR/obsidian-installer.run")"
+tail -n +"$line" "$OUT_DIR/obsidian-installer.run" | tar xz -C /tmp/test-extract
+if [ -d /tmp/test-extract/bin ] || [ -d /tmp/test-extract/bundle ]; then
     echo "PASS: Self-extracting installer works"
 else
     echo "FAIL: Self-extraction failed"

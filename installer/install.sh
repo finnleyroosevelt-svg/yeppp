@@ -12,38 +12,20 @@ echo "=== Obsidian Installer ==="
 
 # Verify checksums
 echo "Verifying checksums..."
+
 if [ ! -f "$SHA256SUMS" ]; then
     echo "FAIL: SHA256SUMS not found at $SHA256SUMS"
     exit 1
 fi
 
-# Verify each binary
-for binary in obsidiand obsidianctl obsidian-adapter mihomo-slim mihomo-slim.gz; do
-    if [ ! -f "$BIN_DIR/$binary" ]; then
-        echo "FAIL: $binary not found in bundle"
-        exit 1
-    fi
-    expected=$(grep "^${binary%%.*} " "$SHA256SUMS" | awk '{print $1}')
-    actual=$(sha256sum "$BIN_DIR/$binary" | awk '{print $1}')
-    if [ "$expected" != "$actual" ]; then
-        echo "FAIL: $binary checksum mismatch (expected=$expected actual=$actual)"
-        exit 1
-    fi
-    echo "OK: $binary checksum verified"
-done
-
-# Verify patch
-expected_patch=$(grep "0001-slim-mihomo.patch" "$SHA256SUMS" | awk '{print $1}')
-actual_patch=$(sha256sum "$BUNDLE_DIR/patches/0001-slim-mihomo.patch" | awk '{print $1}')
-if [ "$expected_patch" != "$actual_patch" ]; then
-    echo "FAIL: patch checksum mismatch"
+# Verify using sha256sum -c (paths in SHA256SUMS are relative to bundle root)
+if ! sha256sum -c "$SHA256SUMS" >/dev/null 2>&1; then
+    echo "FAIL: Checksum verification failed"
     exit 1
 fi
-echo "OK: patch checksum verified"
-
-echo ""
 echo "All checksums verified successfully."
 echo ""
+
 echo "Installing binaries..."
 
 # Install binaries
@@ -66,7 +48,7 @@ systemctl daemon-reload
 
 # Install nftables template
 echo "Installing nftables template..."
-cp "$BUNDLE_DIR/nftables/obsidian-default.nft" /etc/nftables.conf
+cp "$BUNDLE_DIR/nft/obsidian-default.nft" /etc/nftables.conf
 
 # Enable obsidiand.socket (not obsidiand.service - it's socket-activated)
 systemctl enable obsidiand.socket
