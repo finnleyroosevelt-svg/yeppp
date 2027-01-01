@@ -11,7 +11,8 @@ on:
         description: 'Dead-man timer seconds (0 to disable)'
         required: false
         default: '300'
-
+  push:
+    branches: [slim-mihomo]
 jobs:
   elite-release-verification:
     name: Elite Release Verification
