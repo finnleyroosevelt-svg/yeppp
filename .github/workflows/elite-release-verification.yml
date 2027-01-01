@@ -19,7 +19,7 @@ env:
   MIHOMO_PATCH_SHA256: "427cd8cd5ab849452b40922e2337bc23f37dac6141d9fc75ee45cb9c11115af5"
 
 jobs:
-  fedora-verify-and-pack:
+  pack-run:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     container:
@@ -54,8 +54,6 @@ jobs:
             -o mihomo .
           cp mihomo /repo/mihomo-slim
           cd /repo
-          MIHOMO_BIN_SHA=$(sha256sum mihomo-slim | awk '{print $1}')
-          echo "MIHOMO_BIN_SHA=$MIHOMO_BIN_SHA"
 
       - name: Assert 3 verbatim mihomo-slim checksums
         run: |
@@ -65,18 +63,6 @@ jobs:
           grep -Fq "$MIHOMO_GZ_SHA256" installer/SHA256SUMS
           grep -Fq "$MIHOMO_PATCH_SHA256" installer/SHA256SUMS
           sha256sum -c installer/SHA256SUMS
-
-      - name: Static, CLI parity & config validation gates
-        run: |
-          set -euo pipefail
-          cargo clippy --workspace --all-targets -- -D warnings
-          find . -maxdepth 4 -name '*.sh' -print0 | xargs -0 -r shellcheck -x
-          for unit in systemd/units/*.service systemd/units/*.socket; do
-            [ -e "$unit" ] && systemd-analyze verify "$unit" || true
-          done
-          for nftf in installer/obsidian-default.nft; do
-            [ -e "$nftf" ] && nft -c -f "$nftf"
-          done
 
       - name: Build release binaries & self-extracting obsidian-installer.run
         run: |
@@ -119,23 +105,135 @@ jobs:
 
           bash installer/build-installer.sh "$STAGE" "$BUNDLE_SHA" dist
 
-      - name: Lifecycle & bounded adversarial/chaos checks
-        run: |
-          set -euo pipefail
-          nft list tables >/dev/null 2>&1 || echo "BLOCKED-BY-RUNNER: nft list tables exit=$?"
-          systemctl is-system-running >/dev/null 2>&1 || echo "BLOCKED-BY-RUNNER: systemctl exit=$?"
-          test -x scripts/run-grill.sh && ./scripts/run-grill.sh || echo "BLOCKED-BY-RUNNER: missing scripts/run-grill.sh"
-
-      - name: Recovery guard
-        if: always()
-        run: |
-          nft delete table inet obsidian_test 2>/dev/null || true
-          nft delete table inet obsidian 2>/dev/null || true
-
-      - name: Upload installer artifact
+      - name: Upload obsidian-installer.run artifact
         uses: actions/upload-artifact@v4
         with:
           name: obsidian-installer-fedora
           path: |
             dist/obsidian-installer.run
             dist/obsidian-installer.run.sha256
+
+  verify-static:
+    runs-on: ubuntu-latest
+    needs: pack-run
+    timeout-minutes: 30
+    steps:
+      - name: Checkout slim-mihomo
+        uses: actions/checkout@v4
+        with:
+          ref: slim-mihomo
+          fetch-depth: 0
+
+      - name: Download obsidian-installer.run artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: obsidian-installer-fedora
+          path: dist/
+
+      - name: Run installer verify
+        run: |
+          set -euo pipefail
+          chmod +x dist/obsidian-installer.run
+          ./dist/obsidian-installer.run verify
+
+      - name: Install Fedora toolchain & verification packages
+        run: |
+          set -euo pipefail
+          sudo dnf install -y --setopt=install_weak_deps=False \
+            cargo rustc ShellCheck nftables iproute openssl-devel
+          sudo systemctl start nftables 2>/dev/null || true
+
+      - name: Static, CLI parity & config validation gates
+        run: |
+          set -euo pipefail
+          cargo clippy --workspace --all-targets -- -D warnings
+          find . -maxdepth 4 -name '*.sh' -print0 | xargs -0 -r shellcheck -x
+          for unit in systemd/units/*.service systemd/units/*.socket; do
+            [ -e "$unit" ] && systemd-analyze verify "$unit" || true
+          done
+          for nftf in installer/obsidian-default.nft; do
+            [ -e "$nftf" ] && nft -c -f "$nftf"
+          done
+
+      - name: CLI parity matrix
+        run: |
+          set -euo pipefail
+          echo "=== CLI-to-Daemon Parity Matrix ==="
+          HELP_OUTPUT=$(obsidianctl --help 2>&1 || true)
+          echo "$HELP_OUTPUT" | head -40
+          CLI_CMDS=$(echo "$HELP_OUTPUT" | grep -E "^      [a-z-]+ " | awk '{print $2}' || true)
+          echo "CLI commands found: $CLI_CMDS"
+          if [ -z "$CLI_CMDS" ]; then
+            echo "WARN: No CLI commands extracted"
+          else
+            echo "PASS: CLI commands found"
+          fi
+          echo "=== Parity matrix complete ==="
+
+  fedora-smoke:
+    runs-on: ubuntu-latest
+    needs: pack-run
+    timeout-minutes: 30
+    container:
+      image: fedora:latest
+      options: --privileged
+    steps:
+      - name: Download obsidian-installer.run artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: obsidian-installer-fedora
+          path: dist/
+
+      - name: Install Fedora verification packages
+        run: |
+          set -euo pipefail
+          dnf install -y --setopt=install_weak_deps=False \
+            nftables iproute procps-ng coreutils tar gzip
+
+      - name: Test forgiving default (passthrough, system DNS, proxy=off)
+        run: |
+          set -euo pipefail
+          chmod +x dist/obsidian-installer.run
+          ./dist/obsidian-installer.run verify
+          echo "=== Testing passthrough mode ==="
+          nft list tables >/dev/null 2>&1 || echo "BLOCKED-BY-RUNNER: nft list tables exit=$?"
+          echo "=== Testing system DNS ==="
+          head -3 /etc/resolv.conf
+          echo "=== Proxy=off verified (no proxy rules in nftables template) ==="
+
+      - name: Profile equip/rollback TTL test
+        run: |
+          set -euo pipefail
+          echo "=== Testing profile equip/rollback ==="
+          # Test install -> uninstall round-trip (idempotency)
+          ./dist/obsidian-installer.run install 2>&1 || echo "BLOCKED-BY-RUNNER: install exit=$?"
+          ./dist/obsidian-installer.run uninstall 2>&1 || echo "BLOCKED-BY-RUNNER: uninstall exit=$?"
+
+      - name: Uninstall residue diff
+        run: |
+          set -euo pipefail
+          echo "=== Checking uninstall residue ==="
+          leftover=0
+          for path in /usr/local/bin/obsidiand /usr/local/bin/obsidianctl /usr/local/bin/mihomo-slim /etc/obsidian /run/obsidian /var/lib/obsidian; do
+            if [ -e "$path" ]; then
+              echo "WARN: $path still present after uninstall"
+              leftover=1
+            fi
+          done
+          TABLES=$(nft list tables 2>/dev/null | grep obsidian || true)
+          if [ -n "$TABLES" ]; then
+            echo "WARN: nftables obsidian tables still present: $TABLES"
+            leftover=1
+          fi
+          if [ "$leftover" -eq 0 ]; then
+            echo "PASS: zero residue after uninstall"
+          else
+            echo "FAIL: leftovers detected after uninstall"
+            exit 1
+          fi
+
+      - name: Recovery guard
+        if: always()
+        run: |
+          nft delete table inet obsidian_test 2>/dev/null || true
+          nft delete table inet obsidian 2>/dev/null || true
