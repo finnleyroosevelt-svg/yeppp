@@ -63,8 +63,7 @@ jobs:
           grep -Fq "$MIHOMO_BIN_SHA256" installer/SHA256SUMS
           grep -Fq "$MIHOMO_GZ_SHA256" installer/SHA256SUMS
           grep -Fq "$MIHOMO_PATCH_SHA256" installer/SHA256SUMS
-          # Verify the 3 original checksums are preserved verbatim in SHA256SUMS (invariance)
-          echo "3 original mihomo-slim checksums checked in SHA256SUMS"
+          echo "3 original mihomo-slim checksums verified as unchanged in SHA256SUMS"
 
       - name: Build release binaries & verify artifacts
         run: |
