@@ -47,9 +47,8 @@ domains. Mihomo is GPL-3.0-only; see %{_datadir}/obsidian/mihomo/NOTICE.
 %prep
 %autosetup
 gunzip -c %{SOURCE1} > %{_builddir}/%{name}-%{version}/mihomo
-%{?_mihomo_sha256:?Error: _mihomo_sha256 must be set}
-printf '%s  %s
-' "%{?_mihomo_sha256}" %{_builddir}/%{name}-%{version}/mihomo | sha256sum -c -
+[ -n "%{?_mihomo_sha256}" ] || { echo "Error: _mihomo_sha256 must be set" >&2; exit 1; }
+printf '%s  %s\n' "%{?_mihomo_sha256}" %{_builddir}/%{name}-%{version}/mihomo | sha256sum -c -
 chmod 0755 %{_builddir}/%{name}-%{version}/mihomo
 
 %build
@@ -124,12 +123,12 @@ fi
 %{_datadir}/polkit-1/actions/org.obsidian.firewall.policy
 
 %changelog
-* Wed Dec 30 2026 Obsidian <obsidian@example.com> - 0.1.0-1
-- Replace legacy engine with unprivileged Mihomo v1.19.36 adapter
-- Keep TUN creation/routing/firewall ownership in Obsidian helper
-* YYYY-MM-DD Obsidian <obsidian@example.com> - 0.1.0-2
+* Thu Jan 01 2027 Obsidian <obsidian@example.com> - 0.1.0-2
 - Build slimmed Mihomo from source (without gVisor, with -trimpath and -ldflags=-s -w)
 - Update TUN stack from gvisor to system
 - Update build and CI workflow for source-built mihomo
 - Make SHA-256 checksum dynamic in packaging and CI checks
 - Update RPM spec and workflow to accept new mihomo binary
+* Wed Dec 30 2026 Obsidian <obsidian@example.com> - 0.1.0-1
+- Replace legacy engine with unprivileged Mihomo v1.19.36 adapter
+- Keep TUN creation/routing/firewall ownership in Obsidian helper
