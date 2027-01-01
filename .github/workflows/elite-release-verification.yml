@@ -236,13 +236,23 @@ jobs:
       - name: Verify artifact structure
         run: |
           set -euo pipefail
+          echo "=== Artifact directory tree ==="
+          find dist -type f -o -type d | sort
           echo "=== Verifying artifact structure ==="
           test -f dist/SHA256SUMS
           test -d dist/bin
           test -x dist/bin/obsidiand
           test -x dist/bin/obsidianctl
           test -x dist/bin/obsidian-adapter
-          test -d dist/systemd/units
+          # Check systemd directory (may be flat or nested depending on artifact download)
+          if [ -d dist/systemd/units ]; then
+            echo "PASS: dist/systemd/units exists"
+          elif [ -d dist/units ]; then
+            echo "PASS: dist/units exists (flat layout)"
+          else
+            echo "FAIL: no systemd units directory found"
+            exit 1
+          fi
           test -d dist/nft
           echo "PASS: Artifact structure verified"
 
