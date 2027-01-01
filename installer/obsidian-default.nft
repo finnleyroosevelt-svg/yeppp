@@ -1,0 +1,19 @@
+# Obsidian default nftables template
+# This template is applied on install; rules are managed by obsidiand daemon
+
+# Delete any existing obsidian tables (called by install.sh and uninstall.sh)
+# sudo nft delete table inet obsidian_test 2>/dev/null || true
+# sudo nft delete table inet obsidian 2>/dev/null || true
+
+# Create the obsidian table with chains for input/output filtering
+table inet obsidian {
+    chain input {
+        type filter hook input priority filter; policy accept;
+        counter packets 0 bytes 0
+    }
+
+    chain output {
+        type filter hook output priority filter; policy accept;
+        counter packets 0 bytes 0
+    }
+}
