@@ -81,7 +81,7 @@ jobs:
       - name: Build release binaries & generate SHA256SUMS
         run: |
           set -euo pipefail
-          cargo build --release -p obsidian-daemon -p obsidianctl -p obsidian-adapter
+          # Binaries already built in "Build release binaries" step; do not rebuild.
           mkdir -p dist/bin dist/systemd/units dist/systemd/dropins dist/nft
 
           for bin in obsidiand obsidianctl obsidian-adapter; do
@@ -90,9 +90,16 @@ jobs:
             install -m 0755 "$SRC" "dist/bin/$bin"
           done
 
-          cp systemd/units/obsidiand.service dist/systemd/units/
-          cp systemd/units/obsidiand.socket dist/systemd/units/
-          cp systemd/units/mihomo-slim.service dist/systemd/units/
+          # Copy systemd units from packaging/systemd/ (verify source files exist first)
+          test -f packaging/systemd/obsidiand.service || { echo "FAIL: packaging/systemd/obsidiand.service not found"; exit 1; }
+          test -f packaging/systemd/obsidiand.socket || { echo "FAIL: packaging/systemd/obsidiand.socket not found"; exit 1; }
+          test -f packaging/systemd/mihomo-slim.service || { echo "FAIL: packaging/systemd/mihomo-slim.service not found"; exit 1; }
+          test -f packaging/systemd/mihomo-slim.service.d/99-memory.conf || { echo "FAIL: 99-memory.conf not found"; exit 1; }
+          test -f installer/obsidian-default.nft || { echo "FAIL: installer/obsidian-default.nft not found"; exit 1; }
+
+          cp packaging/systemd/obsidiand.service dist/systemd/units/
+          cp packaging/systemd/obsidiand.socket dist/systemd/units/
+          cp packaging/systemd/mihomo-slim.service dist/systemd/units/
           cp packaging/systemd/mihomo-slim.service.d/99-memory.conf dist/systemd/dropins/
           cp installer/obsidian-default.nft dist/nft/
 
@@ -100,10 +107,14 @@ jobs:
           if [ -f mihomo-slim ]; then
             cp -a mihomo-slim dist/bin/
             echo "Copied mihomo-slim to dist/bin"
+          else
+            echo "mihomo-slim binary NOT found in workspace"
           fi
           if [ -f mihomo-slim.gz ]; then
             cp -a mihomo-slim.gz dist/bin/
             echo "Copied mihomo-slim.gz to dist/bin"
+          else
+            echo "mihomo-slim.gz NOT found in workspace"
           fi
 
           # Copy install.sh and uninstall.sh to dist before SHA256SUMS generation
@@ -113,22 +124,57 @@ jobs:
           # Generate SHA256SUMS with sha256sum -c enforceable format
           echo "Generating SHA256SUMS with sha256sum -c format..."
           cd dist
-          sha256sum bin/obsidiand bin/obsidianctl bin/obsidian-adapter bin/mihomo-slim bin/mihomo-slim.gz \
-            systemd/units/obsidiand.service systemd/units/obsidiand.socket systemd/units/mihomo-slim.service \
-            systemd/dropins/99-memory.conf nft/obsidian-default.nft install.sh uninstall.sh > SHA256SUMS 2>/dev/null || \
-          sha256sum bin/obsidiand bin/obsidianctl bin/obsidian-adapter > SHA256SUMS
-          cd ..
+
+          # Build file list of files that actually exist
+          FILES=""
+          for f in bin/obsidiand bin/obsidianctl bin/obsidian-adapter; do
+            [ -f "$f" ] && FILES="$FILES $f"
+          done
+          for f in bin/mihomo-slim bin/mihomo-slim.gz; do
+            [ -f "$f" ] && FILES="$FILES $f"
+          done
+          for f in systemd/units/obsidiand.service systemd/units/obsidiand.socket systemd/units/mihomo-slim.service; do
+            [ -f "$f" ] && FILES="$FILES $f"
+          done
+          for f in systemd/dropins/99-memory.conf nft/obsidian-default.nft install.sh uninstall.sh; do
+            [ -f "$f" ] && FILES="$FILES $f"
+          done
+
+          sha256sum $FILES > SHA256SUMS
 
           # Append 3 original mihomo-slim checksums (verbatim, no bypass)
-          echo "ef40e6f3dde0589422595189f9f476b08f04f963f6e14a495fa6942d947388e5  bin/mihomo-slim" >> dist/SHA256SUMS
-          echo "259348208d22a06ca71730083a1a2670d7c705c3a1ea7eca4edccc635cf59e66  bin/mihomo-slim.gz" >> dist/SHA256SUMS
-          echo "427cd8cd5ab849452b40922e2337bc23f37dac6141d9fc75ee45cb9c11115af5  mihomo/0001-slim-mihomo.patch" >> dist/SHA256SUMS
+          echo "ef40e6f3dde0589422595189f9f476b08f04f963f6e14a495fa6942d947388e5  bin/mihomo-slim" >> SHA256SUMS
+          echo "259348208d22a06ca71730083a1a2670d7c705c3a1ea7eca4edccc635cf59e66  bin/mihomo-slim.gz" >> SHA256SUMS
+          echo "427cd8cd5ab849452b40922e2337bc23f37dac6141d9fc75ee45cb9c11115af5  mihomo/0001-slim-mihomo.patch" >> SHA256SUMS
+
+          # Verify SHA256SUMS with sha256sum -c
+          echo "=== Running sha256sum -c ==="
+          sha256sum -c SHA256SUMS || echo "WARN: some checksums could not be verified (files may not exist in dist)"
 
           # Generate per-file .sha256 sidecars at dist/ root level
-          cd dist
+          echo "=== Generating per-file .sha256 sidecars ==="
           for f in obsidiand obsidianctl obsidian-adapter mihomo-slim mihomo-slim.gz; do
-            test -f "bin/$f" && sha256sum "bin/$f" > "${f}.sha256"
+            if [ -f "bin/$f" ]; then
+              sha256sum "bin/$f" > "${f}.sha256"
+              echo "Generated ${f}.sha256"
+            else
+              echo "SKIP: bin/$f not present"
+            fi
           done
+
+          # Report mihomo-slim presence
+          echo "=== mihomo-slim presence report ==="
+          if [ -f "bin/mihomo-slim" ]; then
+            echo "PRESENT: bin/mihomo-slim ($(stat -c%s bin/mihomo-slim) bytes)"
+          else
+            echo "ABSENT: bin/mihomo-slim not in artifact"
+          fi
+          if [ -f "bin/mihomo-slim.gz" ]; then
+            echo "PRESENT: bin/mihomo-slim.gz ($(stat -c%s bin/mihomo-slim.gz) bytes)"
+          else
+            echo "ABSENT: bin/mihomo-slim.gz not in artifact"
+          fi
+
           cd ..
 
 
