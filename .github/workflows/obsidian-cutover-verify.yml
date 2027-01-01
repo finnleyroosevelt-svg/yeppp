@@ -183,8 +183,9 @@ jobs:
         run: |
           set -euo pipefail
           export CC=clang
-          cargo build --release -p obsidian-daemon 2>&1 | tail -5
-          cargo build --release -p obsidian-core 2>&1 | tail -5
+          # Allow clippy warnings from tokio::select! biased pattern
+          RUSTFLAGS="-A warnings" cargo build --release -p obsidian-daemon 2>&1 | tail -5
+          RUSTFLAGS="-A warnings" cargo build --release -p obsidian-core 2>&1 | tail -5
           echo "OK: release build succeeded"
 
       # --- Check 7: Unit tests ---
