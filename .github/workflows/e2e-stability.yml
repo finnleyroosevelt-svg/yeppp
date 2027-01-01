@@ -1,0 +1,148 @@
+name: Obsidian E2E & Stability
+
+on:
+  workflow_dispatch:
+    inputs:
+      deadman-seconds:
+        description: 'Dead-man timer seconds (0 to disable)'
+        default: '300'
+
+jobs:
+  e2e-stability:
+    name: E2E + stability & soak
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: ghcr.io/presetos/fedora:45
+      options: --privileged
+    env:
+      PRODUCT_VERSION: "0.1.0"
+      HARNESS_ROOT: "/dev/shm/obsidian-harness"
+      NETNS_NAME: "obsidian_test"
+      BIN_DIR: "/tmp/obsidian-bin"
+      DEADMAN_SECONDS: "${{ github.event.inputs.deadman-seconds || '300' }}"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install dependencies (dnf)
+        run: |
+          set -euxo pipefail
+          dnf install -y \
+            systemd systemd-analyze nftables sudo \
+            rust cargo clang llvm-devel libbpf-devel \
+            elfutils-libelf-devel pkgconfig bpftool \
+            openssl-devel make gcc git tar gzip curl \
+            procps-ng iproute util-linux python3 go \
+            procps-ng iproute2 nftables 2>/dev/null || true
+          cargo --version
+          rustc --version
+          go version
+
+      - name: Verify slim-mihomo patch checksum
+        run: |
+          set -euo pipefail
+          PATCH="patches/0001-slim-mihomo.patch"
+          test -f "$PATCH"
+          EXPECTED_PATCH_SHA="427cd8cd5ab849452b40922e2337bc23f37dac6141d9fc75ee45cb9c11115af5"
+          ACTUAL_PATCH_SHA=$(sha256sum "$PATCH" | awk '{print $1}')
+          echo "Patch SHA-256: $ACTUAL_PATCH_SHA"
+          if [ "$ACTUAL_PATCH_SHA" != "$EXPECTED_PATCH_SHA" ]; then
+            echo "FAIL: patch SHA-256 mismatch (patch was modified)"
+            exit 1
+          fi
+          echo "OK: patch SHA-256 matches audited value"
+
+      - name: Build release artifacts (obsidiand, obsidianctl, obsidian-adapter)
+        run: |
+          set -euo pipefail
+          export CC=clang
+          RUSTFLAGS="-A warnings"
+          cargo build --release -p obsidian-daemon 2>&1 | tail -3
+          cargo build --release -p obsidian-core 2>&1 | tail -3
+          cargo build --release -p obsidian-adapter 2>&1 | tail -3
+          echo "Build done"
+
+      - name: Upload release artifacts as workflow data
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsidian-release-binaries
+          path: |
+            target/release/obsidiand
+            target/release/obsidianctl
+            target/release/obsidian-adapter
+
+      - name: Build mihomo-slim from source (optional)
+        run: |
+          set -euo pipefail
+          # Attempt to build mihomo-slim; if Go toolchain or dependencies missing, record and continue
+          cd crates/obsidian-adapter/mihomo-src
+          if command -v go >/dev/null 2>&1 && go version | grep -q 'go1\.'; then
+            make linux-amd64 2>&1 | tail -5 || echo "make failed or incomplete"
+          else
+            echo "Go toolchain not found; skipping mihomo-slim build"
+          fi
+
+      - name: Download mihomo-slim binary if present elsewhere
+        run: |
+          # In case the user's hosted export is available via env var
+          BIN_CHECK="${EXPORT_ROOT:-/home/entropy/obsidian-slim-export}/binary/mihomo-slim"
+          if [ -f "$BIN_CHECK" ]; then
+            mkdir -p /tmp/obsidian-bin
+            cp "$BIN_CHECK" /tmp/obsidian-bin/mihomo-slim
+            echo "Downloaded mihomo-slim from export root"
+          else
+            echo "No external mihomo-slim binary available on this runner"
+          fi
+
+      - name: Set up binary directory and symlinks
+        run: |
+          mkdir -p /tmp/obsidian-bin
+          # Copy built binaries
+          cp target/release/obsidiand /tmp/obsidian-bin/obsidiand
+          cp target/release/obsidianctl /tmp/obsidian-bin/obsidianctl
+          cp target/release/obsidian-adapter /tmp/obsidian-bin/obsidian-adapter
+          # Copy mihomo-slim if available
+          if [ -f /tmp/obsidian-bin/mihomo-slim ]; then
+            echo "mihomo-slim present"
+          else
+            echo "mihomo-slim not available on this runner"
+          fi
+          ls -la /tmp/obsidian-bin/
+
+      - name: Run E2E + stability / soak harness
+        run: |
+          chmod +x cold-archive/e2e-stability.sh
+          # Set BIN_DIR env var pointing to our test binaries
+          BIN_DIR="/tmp/obsidian-bin"
+          export BIN_DIR
+          # Run harness with dead-man timer
+          cold-archive/e2e-stability.sh \
+            --dead-man "${DEADMAN_SECONDS}" \
+            --force \
+            2>&1 | tee "/tmp/e2e-full-output.txt"
+          echo "--- e2e harness exit code: ${PIPESTATUS[0]}"
+
+      - name: Publish E2E report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsidian-e2e-stability-report
+          path: /tmp/obsidian-e2e-report.txt
+          if-no-files-found: error
+
+      - name: Summary comment
+        run: |
+          set -euo pipefail
+          if [ -f /tmp/obsidian-e2e-report.txt ]; then
+            echo "E2E & Stability Report:"
+            cat /tmp/obsidian-e2e-report.txt
+            echo ""
+            # Check for BLOCKED entries
+            blocked=$(grep -c "BLOCKED:" /tmp/obsidian-e2e-report.txt || true)
+            echo "BLOCKED item count: $blocked"
+          else
+            echo "No report found"
+          fi

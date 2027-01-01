@@ -302,7 +302,15 @@ int BPF_PROG(handle_socket_connect, struct socket *sock, struct sockaddr *addres
         __builtin_memcpy(ev.dst_addr6, ipv6_addr, 16);
         ev.dst_port = port;
         ev.family = (address && address->sa_family == AF_INET6) ? AF_INET6 : AF_INET;
-        ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : 6;
+        {
+            struct sock *_sk = NULL;
+            if (sock)
+                _sk = sock->sk;
+            if (_sk)
+                ev.protocol = _sk->sk_protocol;
+            else
+                ev.protocol = 6;
+        }
         ev.verdict = 1; /* denied */
         bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
         return -EPERM;
@@ -317,7 +325,15 @@ int BPF_PROG(handle_socket_connect, struct socket *sock, struct sockaddr *addres
         __builtin_memcpy(ev.dst_addr6, ipv6_addr, 16);
         ev.dst_port = port;
         ev.family = (address && address->sa_family == AF_INET6) ? AF_INET6 : AF_INET;
-        ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : 6;
+        {
+            struct sock *_sk = NULL;
+            if (sock)
+                _sk = sock->sk;
+            if (_sk)
+                ev.protocol = _sk->sk_protocol;
+            else
+                ev.protocol = 6;
+        }
         ev.verdict = 1; /* denied */
         bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
         return -EPERM;
@@ -397,7 +413,15 @@ int BPF_PROG(handle_socket_sendmsg, struct socket *sock, struct msghdr *msg, int
         ev.dst_addr = addr;
         ev.dst_port = port;
         ev.family = (addr == 0 ? 0 : (msg && msg->msg_name && ((struct sockaddr *)msg->msg_name)->sa_family == AF_INET6) ? AF_INET6 : AF_INET);
-        ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : (msg ? 0 : 0);
+        {
+            struct sock *_sk = NULL;
+            if (sock)
+                _sk = sock->sk;
+            if (_sk)
+                ev.protocol = _sk->sk_protocol;
+            else
+                ev.protocol = (msg ? 0 : 0);
+        }
         ev.verdict = 1;
         if (addr != 0)
             bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);
@@ -413,7 +437,15 @@ int BPF_PROG(handle_socket_sendmsg, struct socket *sock, struct msghdr *msg, int
         __builtin_memcpy(ev.dst_addr6, ipv6_addr, 16);
         ev.dst_port = port;
         ev.family = 2;
-        ev.protocol = sock && sock->sk ? sock->sk->sk_protocol : 0;
+        {
+            struct sock *_sk = NULL;
+            if (sock)
+                _sk = sock->sk;
+            if (_sk)
+                ev.protocol = _sk->sk_protocol;
+            else
+                ev.protocol = 0;
+        }
         ev.verdict = 1;
         if (addr != 0)
             bpf_ringbuf_output(&events, &ev, sizeof(ev), 0);

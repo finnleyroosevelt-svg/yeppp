@@ -35,6 +35,7 @@ print_recovery() {
 # ---------------------------------------------------------------------------
 HARNESS_ROOT="${HARNESS_ROOT:-/dev/shm/obsidian-harness}"
 NETNS_NAME="${NETNS_NAME:-obsidian_test}"
+ISOLATED_DNS_PORT="${ISOLATED_DNS_PORT:-15353}"
 TEST_TABLE="obsidian_test"
 PROD_TABLE="obsidian"
 RUNTIME_DIR="${HARNESS_ROOT}/run"
@@ -377,12 +378,25 @@ NFT
         log "PASS: host root namespace clean (no test table)"
     fi
 
-    # Host firewall and resolver are never changed by this script.
+    # DNS isolation: bind inside the namespace so we never collide with
+    # host systemd-resolved on port 53. Port 53 inside a fresh netns is free.
+    log "DNS isolation: checking port 53 inside netns (host systemd-resolved untouched)"
+    if sudo ip netns exec "$NETNS_NAME" sh -c 'command -v ss >/dev/null 2>&1 && ss -lun | grep -q ":53 "' 2>/dev/null; then
+        warn "port 53 already in use inside netns"
+    else
+        log "PASS: port 53 free inside netns; DNS can bind without host collision"
+    fi
     log "Host firewalld and /etc/resolv.conf are NOT modified by this script"
     log "DNS check: reading /etc/resolv.conf (read-only)"
     head -3 /etc/resolv.conf 2>/dev/null || true
 
-    log "TUN session survival: idle-exit stops the control plane only (code-level)"
+    # TUN isolation: device exists on host; interface can be moved into netns.
+    if [ -c /dev/net/tun ]; then
+        log "PASS: /dev/net/tun present (TUN checks possible)"
+    else
+        warn "/dev/net/tun not present (TUN checks blocked by runner)"
+    fi
+    log "TUN session survival: idle-exit stops control plane only (code-level)"
     log "Phase 3 complete."
 }
 

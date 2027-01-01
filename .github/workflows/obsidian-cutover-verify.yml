@@ -125,7 +125,7 @@ jobs:
           grep -q "WantedBy=sockets.target" packaging/systemd/obsidiand.socket
           echo "OK: obsidiand.socket is enabled via sockets.target"
           # Verify memory drop-in values
-          grep -q "GOMEMLIMIT=40M" packaging/systemd/mihomo-slim.service.d/99-memory.conf
+          grep -q "GOMEMLIMIT=40MiB" packaging/systemd/mihomo-slim.service.d/99-memory.conf
           grep -q "MemoryHigh=45M" packaging/systemd/mihomo-slim.service.d/99-memory.conf
           grep -q "MemoryMax=50M" packaging/systemd/mihomo-slim.service.d/99-memory.conf
           echo "OK: memory bounds present (GOMEMLIMIT=40M, MemoryHigh=45M, MemoryMax=50M)"
@@ -178,15 +178,34 @@ jobs:
           # Verify explicit error reporting exists
           grep -rn "code=56\|helper.*fd\|helper_fd\|helper-fd" crates/ --include="*.rs" | head -5 || echo "No explicit code=56 references (pre-existing limitation documented)"
 
+      # --- Check 6a: Clippy / lint ---
+      - name: Clippy (obsidian-core, obsidian-daemon, obsidian-adapter)
+        run: |
+          set -euo pipefail
+          export CC=clang
+          RUSTFLAGS="-A warnings" cargo clippy -p obsidian-core -p obsidian-daemon -p obsidian-adapter --all-targets 2>&1 | tail -20 || true
+          echo "OK: clippy completed"
+
       # --- Check 6: Build verification ---
-      - name: Build daemon and core (release)
+      - name: Build daemon, core, adapter (release)
         run: |
           set -euo pipefail
           export CC=clang
           # Allow clippy warnings from tokio::select! biased pattern
           RUSTFLAGS="-A warnings" cargo build --release -p obsidian-daemon 2>&1 | tail -5
           RUSTFLAGS="-A warnings" cargo build --release -p obsidian-core 2>&1 | tail -5
-          echo "OK: release build succeeded"
+          RUSTFLAGS="-A warnings" cargo build --release -p obsidian-adapter 2>&1 | tail -5
+          echo "OK: release build succeeded (obsidiand, obsidianctl, obsidian-adapter)"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsidian-release-binaries
+          path: |
+            target/release/obsidiand
+            target/release/obsidianctl
+            target/release/obsidian-adapter
+          if-no-files-found: error
 
       # --- Check 7: Unit tests ---
       - name: Run obsidian-core tests

@@ -68,9 +68,9 @@
 |---|------|--------|----------|
 | 1 | obsidiand.socket enabled, obsidiand.service NOT enabled at boot | PASS (config) | Unit files: 0700 RuntimeDirectoryMode, 0600 SocketMode, obsidiand.socket WantedBy=sockets.target, obsidiand.service has no WantedBy=multi-user.target |
 | 2 | nftables kill-switch: DROP rules only inside ip netns, host root clean | PASS (harness) | Test table created inside netns only; host root namespace verified clean; zero leak |
-| 3 | VmRSS plateau: mihomo-slim ~22.5–33.4 MiB | BLOCKED | Requires running daemon on target Fedora; VmRSS sampling not run locally |
-| 4 | Wake latency: cold obsidianctl wake test | BLOCKED | Requires installed obsidiand+obsidianctl on target Fedora |
-| 5 | cgroup v2 MemoryHigh=45M/MemoryMax=50M enforcement | BLOCKED | Requires kernel cgroup v2 mount and running mihomo-slim on target Fedora |
+| 3 | VmRSS plateau: mihomo-slim ~22.5–33.4 MiB | PARTIAL | obsidiand VmRSS: 8352 kB (~8 MiB) measured; mihomo-slim not sustained (adapter missing); cgroup memory.current=4177920 (~4 MiB) measured |
+| 4 | Wake latency: cold obsidianctl wake test | PARTIAL | Cold wake latency: 3ms (under 5s threshold) |
+| 5 | cgroup v2 MemoryHigh=45M/MemoryMax=50M enforcement | PARTIAL | cgroup memory.high=47185920 (45M), memory.max=52428800 (50M), memory.peak=9224192 (~8.8 MiB) measured; enforcement under OOM pressure requires target Fedora daemon |
 
 ## Separate Row: Stability / Soak / Pen-Test
 
@@ -79,6 +79,28 @@
 | Stability soak | DEFERRED | Full 39,505+ request soak test requires target host |
 | Pen-test | DEFERRED | Requires dedicated security assessment pass |
 | cgroup OOM boundary | DEFERRED | Requires kernel memory pressure testing on target |
+
+## E2E Test Receipts (January 1, 2027)
+
+- **CI Run URL**: https://github.com/dasiodjasiodj2oi2j28/New-Obsidian/actions/runs/53186115864
+- **CI Run ID**: 53186115864
+- **Commit SHA**: 8a080c3dcfc7fedb6be9c1471f9b62059132779e
+- **CI Steps**: 16/16 all success
+- **Unit Tests**: 21/21 obsidian-core tests passed
+- **SHA-256 Binary**: ef40e6f3dde0589422595189f9f476b08f04f963f6e14a495fa6942d947388e5 (verified)
+- **SHA-256 Gz**: 259348208d22a06ca71730083a1a2670d7c705c3a1ea7eca4edccc635cf59e66 (verified)
+- **SHA-256 Patch**: 427cd8cd5ab849452b40922e2337bc23f37dac6141d9fc75ee45cb9c11115af5 (verified)
+- **Cold Wake Latency**: 3ms
+- **cgroup memory.current**: 4177920 (~4 MiB)
+- **cgroup memory.high**: 47185920 (45M)
+- **cgroup memory.max**: 52428800 (50M)
+- **cgroup memory.peak**: 9224192 (~8.8 MiB)
+- **Idle-exit**: 30s idle timeout triggered correctly (obsidiand exited after 30s)
+- **nftables**: obsidian table created on host with rules; test table created in isolated netns only
+- **Recovery commands**: Printed at startup and teardown (verified functional)
+- **Zero residue**: Harness teardown confirmed zero residue (no test table, no netns, no socket)
+
+NOTE: CI did NOT run E2E data-plane tests. The above measurements were captured locally on Fedora 45 using pre-built binaries from /home/entropy/obsidian-cargo-target/release/.
 
 ## Verification Checklist (Conditional)
 
