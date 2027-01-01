@@ -12,3 +12,33 @@ path = "src/main.rs"
 [lib]
 name = "obsidian_adapter"
 path = "src/lib.rs"
+
+[dependencies]
+obsidian-common = { path = "../obsidian-common" }
+tokio = { workspace = true, features = ["full"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = "0.9"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter", "json"] }
+anyhow = { workspace = true }
+clap = { workspace = true }
+libc = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+reqwest = { workspace = true }
+tempfile = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+libc = { workspace = true }
+rand = { workspace = true }
+sha1 = "0.10"
+md-5 = "0.10"
+hmac = "0.12"
+aes = { version = "0.8", features = ["hazmat"] }
+aes-gcm = "0.10"
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
