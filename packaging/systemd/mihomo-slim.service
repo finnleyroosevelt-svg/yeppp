@@ -1,7 +1,7 @@
 [Unit]
 Description=Mihomo Slim (resident data plane, TUN/proxy sessions)
-After=network.target obsidiand.socket
-Wants=obsidiand.socket
+After=network.target obsidian.socket
+Wants=obsidian.socket
 
 [Service]
 # Resident data plane for live TUN/proxy sessions.

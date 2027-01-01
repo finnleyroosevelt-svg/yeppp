@@ -9,6 +9,10 @@ license.workspace = true
 name = "obsidiand"
 path = "src/main.rs"
 
+[lib]
+name = "obsidian_daemon"
+path = "src/lib.rs"
+
 [dependencies]
 obsidian-common = { path = "../obsidian-common" }
 obsidian-core = { path = "../obsidian-core" }

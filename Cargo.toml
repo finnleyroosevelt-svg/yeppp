@@ -8,8 +8,10 @@ members = [
     "crates/obsidianctl",
     "crates/obsidian-ebpf-common",
     "crates/obsidian-bpf",
+    "crates/obsidian"
 ]
-default-members = ["crates/obsidian-daemon", "crates/obsidianctl"]
+
+default-members = ["crates/obsidian"]
 
 [workspace.package]
 version = "0.1.0"

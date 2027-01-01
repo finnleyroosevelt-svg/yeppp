@@ -163,7 +163,8 @@ impl EngineSupervisor {
         }
         let _ = std::fs::remove_file(&self.socket_path);
         let mut cmd = Command::new(&self.binary);
-        cmd.arg("--socket")
+        cmd.arg("adapter")
+            .arg("--socket")
             .arg(&self.socket_path)
             .arg("--data")
             .arg(&self.data_dir)

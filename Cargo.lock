@@ -1040,6 +1040,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "obsidian"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "obsidian-adapter",
+ "obsidian-daemon",
+ "obsidianctl",
+]
+
+[[package]]
 name = "obsidian-adapter"
 version = "0.1.0"
 dependencies = [

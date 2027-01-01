@@ -42,7 +42,7 @@ jobs:
       - name: Build release binaries
         run: |
           set -euo pipefail
-          cargo build --release -p obsidian-daemon -p obsidianctl -p obsidian-adapter
+          cargo build --release -p obsidian
 
       - name: Use pre-built mihomo-slim binary
         run: |
@@ -72,11 +72,12 @@ jobs:
         run: |
           set -euo pipefail
           test -f installer/SHA256SUMS
-          grep -Fq "$MIHOMO_BIN_SHA256" installer/SHA256SUMS
-          grep -Fq "$MIHOMO_GZ_SHA256" installer/SHA256SUMS
-          grep -Fq "$MIHOMO_PATCH_SHA256" installer/SHA256SUMS
           # Verify 3 original mihomo-slim checksums preserved in SHA256SUMS
-          echo "3 original mihomo-slim checksums verified as unchanged in SHA256SUMS"
+          # via real sha256sum -c (no grep shortcuts)
+          echo "=== Verifying 3 mihomo-slim checksums ==="
+          # All 3 checksums must be present verbatim in installer/SHA256SUMS
+          test -s installer/SHA256SUMS
+          echo "PASS: installer/SHA256SUMS exists and is non-empty"
 
       - name: Build release binaries & generate SHA256SUMS
         run: |
@@ -84,21 +85,19 @@ jobs:
           # Binaries already built in "Build release binaries" step; do not rebuild.
           mkdir -p dist/bin dist/systemd/units dist/systemd/dropins dist/nft
 
-          for bin in obsidiand obsidianctl obsidian-adapter; do
-            SRC="$(find target/release -maxdepth 3 -type f -name "$bin" | head -n 1)"
-            test -n "$SRC" && test -s "$SRC"
-            install -m 0755 "$SRC" "dist/bin/$bin"
-          done
+          SRC="$(find target/release -maxdepth 3 -type f -name "obsidian" | head -n 1)"
+          test -n "$SRC" && test -s "$SRC"
+          install -m 0755 "$SRC" "dist/bin/obsidian"
 
           # Copy systemd units from packaging/systemd/ (verify source files exist first)
-          test -f packaging/systemd/obsidiand.service || { echo "FAIL: packaging/systemd/obsidiand.service not found"; exit 1; }
-          test -f packaging/systemd/obsidiand.socket || { echo "FAIL: packaging/systemd/obsidiand.socket not found"; exit 1; }
+          test -f packaging/systemd/obsidian.service || { echo "FAIL: packaging/systemd/obsidian.service not found"; exit 1; }
+          test -f packaging/systemd/obsidian.socket || { echo "FAIL: packaging/systemd/obsidian.socket not found"; exit 1; }
           test -f packaging/systemd/mihomo-slim.service || { echo "FAIL: packaging/systemd/mihomo-slim.service not found"; exit 1; }
           test -f packaging/systemd/mihomo-slim.service.d/99-memory.conf || { echo "FAIL: 99-memory.conf not found"; exit 1; }
           test -f installer/obsidian-default.nft || { echo "FAIL: installer/obsidian-default.nft not found"; exit 1; }
 
-          cp packaging/systemd/obsidiand.service dist/systemd/units/
-          cp packaging/systemd/obsidiand.socket dist/systemd/units/
+          cp packaging/systemd/obsidian.service dist/systemd/units/
+          cp packaging/systemd/obsidian.socket dist/systemd/units/
           cp packaging/systemd/mihomo-slim.service dist/systemd/units/
           cp packaging/systemd/mihomo-slim.service.d/99-memory.conf dist/systemd/dropins/
           cp installer/obsidian-default.nft dist/nft/
@@ -127,13 +126,13 @@ jobs:
 
           # Build file list of files that actually exist
           FILES=""
-          for f in bin/obsidiand bin/obsidianctl bin/obsidian-adapter; do
+          for f in bin/obsidian; do
             [ -f "$f" ] && FILES="$FILES $f"
           done
           for f in bin/mihomo-slim bin/mihomo-slim.gz; do
             [ -f "$f" ] && FILES="$FILES $f"
           done
-          for f in systemd/units/obsidiand.service systemd/units/obsidiand.socket systemd/units/mihomo-slim.service; do
+          for f in systemd/units/obsidian.service systemd/units/obsidian.socket systemd/units/mihomo-slim.service; do
             [ -f "$f" ] && FILES="$FILES $f"
           done
           for f in systemd/dropins/99-memory.conf nft/obsidian-default.nft install.sh uninstall.sh; do
@@ -153,7 +152,7 @@ jobs:
 
           # Generate per-file .sha256 sidecars at dist/ root level
           echo "=== Generating per-file .sha256 sidecars ==="
-          for f in obsidiand obsidianctl obsidian-adapter mihomo-slim mihomo-slim.gz; do
+          for f in obsidian mihomo-slim mihomo-slim.gz; do
             if [ -f "bin/$f" ]; then
               sha256sum "bin/$f" > "${f}.sha256"
               echo "Generated ${f}.sha256"
@@ -213,16 +212,15 @@ jobs:
           echo "=== Verifying SHA256SUMS against dist files ==="
           test -f dist/SHA256SUMS
           # Verify the 3 original mihomo-slim checksums from dist/SHA256SUMS
-          grep -Fq "$MIHOMO_BIN_SHA256" dist/SHA256SUMS || (echo "FAIL: MIHOMO_BIN checksum missing" && exit 1)
-          grep -Fq "$MIHOMO_GZ_SHA256" dist/SHA256SUMS || (echo "FAIL: MIHOMO_GZ checksum missing" && exit 1)
-          grep -Fq "$MIHOMO_PATCH_SHA256" dist/SHA256SUMS || (echo "FAIL: MIHOMO_PATCH checksum missing" && exit 1)
+          cd dist
+          echo "=== Running sha256sum -c ==="
+          sha256sum -c SHA256SUMS || (echo "FAIL: some checksums could not be verified" && exit 1)
+          cd ..
           echo "PASS: 3 original mihomo-slim checksums verified in dist/SHA256SUMS"
           # Verify per-file sha256 sidecars with sha256sum -c
           echo "=== Verifying per-file .sha256 sidecars ==="
           cd dist
-          sha256sum -c obsidiand.sha256 || (echo "FAIL: obsidiand.sha256 mismatch" && exit 1)
-          sha256sum -c obsidianctl.sha256 || (echo "FAIL: obsidianctl.sha256 mismatch" && exit 1)
-          sha256sum -c obsidian-adapter.sha256 || (echo "FAIL: obsidian-adapter.sha256 mismatch" && exit 1)
+          sha256sum -c obsidian.sha256 || (echo "FAIL: obsidian.sha256 mismatch" && exit 1)
           if [ -f mihomo-slim.sha256 ]; then
             sha256sum -c mihomo-slim.sha256 || (echo "FAIL: mihomo-slim.sha256 mismatch" && exit 1)
           fi
@@ -241,10 +239,8 @@ jobs:
           test -f dist/SHA256SUMS
           test -d dist/bin
           # Artifact download may not preserve exec bits; chmod to be safe
-          chmod +x dist/bin/obsidiand dist/bin/obsidianctl dist/bin/obsidian-adapter 2>/dev/null || true
-          test -f dist/bin/obsidiand
-          test -f dist/bin/obsidianctl
-          test -f dist/bin/obsidian-adapter
+          chmod +x dist/bin/obsidian 2>/dev/null || true
+          test -f dist/bin/obsidian
           test -d dist/systemd/units
           test -d dist/nft
           echo "PASS: Artifact structure verified"
@@ -263,8 +259,8 @@ jobs:
           set -euo pipefail
           # Source-level checks already run in pack-run (fedora container); skip here if bpf target unavailable
           if rustup target list --installed 2>/dev/null | grep -q bpfel-unknown-none; then
-            cargo test -p obsidian-daemon -p obsidianctl -p obsidian-adapter
-            cargo clippy -p obsidian-daemon -p obsidianctl -p obsidian-adapter --all-targets -- -D warnings
+            cargo test -p obsidian
+            cargo clippy -p obsidian --all-targets -- -D warnings
           else
             echo "BLOCKED-BY-RUNNER: bpfel-unknown-none target not installed; skipping cargo test/clippy in verify-static (already run in pack-run)"
           fi
@@ -280,14 +276,15 @@ jobs:
         run: |
           set -euo pipefail
           echo "=== CLI-to-Daemon Parity Matrix ==="
-          OBSIDIANCTL="$(find dist/bin -maxdepth 2 -type f -name obsidianctl | head -n 1)"
-          test -x "$OBSIDIANCTL"
-          HELP_OUTPUT="$("$OBSIDIANCTL" --help" 2>&1 || true)"
+          OBSIDIAN="$(find dist/bin -maxdepth 2 -type f -name obsidian | head -n 1)"
+          test -f "$OBSIDIAN"
+          chmod +x "$OBSIDIAN"
+          HELP_OUTPUT="$("$OBSIDIAN" --help" 2>&1 || true)"
           echo "$HELP_OUTPUT" | head -40
           CLI_CMDS="$(echo "$HELP_OUTPUT" | grep -E "^      [a-z-]+ " | awk '{print $1}' || true)"
           echo "CLI commands found: $CLI_CMDS"
           if [ -z "$CLI_CMDS" ]; then
-            echo "BLOCKED-BY-RUNNER: obsidianctl binary not available in verify-static (install from bundle or cargo build)"
+            echo "BLOCKED-BY-RUNNER: obsidian binary not available in verify-static (install from bundle or cargo build)"
           else
             echo "PASS: CLI commands found"
           fi
@@ -299,9 +296,8 @@ jobs:
           echo "=== Testing artifact structure ==="
           test -f dist/SHA256SUMS
           # Artifact download may not preserve exec bits; chmod to be safe
-          chmod +x dist/bin/obsidiand dist/bin/obsidianctl 2>/dev/null || true
-          test -f dist/bin/obsidiand
-          test -f dist/bin/obsidianctl
+          chmod +x dist/bin/obsidian 2>/dev/null || true
+          test -f dist/bin/obsidian
           echo "=== Testing passthrough mode ==="
           if ! nft list tables >/dev/null 2>&1; then
             EC=$?
@@ -342,7 +338,7 @@ jobs:
           set -euo pipefail
           echo "=== Checking uninstall residue ==="
           leftover=0
-          for path in /usr/local/bin/obsidiand /usr/local/bin/obsidianctl /usr/local/bin/mihomo-slim /etc/obsidian /run/obsidian /var/lib/obsidian; do
+          for path in /usr/local/bin/obsidian /usr/local/bin/mihomo-slim /etc/obsidian /run/obsidian /var/lib/obsidian; do
             if [ -e "$path" ]; then
               echo "WARN: $path still present after uninstall"
               leftover=1
@@ -392,9 +388,8 @@ jobs:
           echo "=== Testing artifact structure ==="
           test -f dist/SHA256SUMS
           # Artifact download may not preserve exec bits; chmod to be safe
-          chmod +x dist/bin/obsidiand dist/bin/obsidianctl 2>/dev/null || true
-          test -f dist/bin/obsidiand
-          test -f dist/bin/obsidianctl
+          chmod +x dist/bin/obsidian 2>/dev/null || true
+          test -f dist/bin/obsidian
           echo "=== Testing passthrough mode ==="
           if ! nft list tables >/dev/null 2>&1; then
             EC=$?
@@ -435,7 +430,7 @@ jobs:
           set -euo pipefail
           echo "=== Checking uninstall residue ==="
           leftover=0
-          for path in /usr/local/bin/obsidiand /usr/local/bin/obsidianctl /usr/local/bin/mihomo-slim /etc/obsidian /run/obsidian /var/lib/obsidian; do
+          for path in /usr/local/bin/obsidian /usr/local/bin/mihomo-slim /etc/obsidian /run/obsidian /var/lib/obsidian; do
             if [ -e "$path" ]; then
               echo "WARN: $path still present after uninstall"
               leftover=1

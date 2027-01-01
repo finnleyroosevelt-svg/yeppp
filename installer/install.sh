@@ -1,60 +1,70 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BUNDLE_DIR="$(cd "$(dirname "$0")" && pwd)"
-BIN_DIR="$BUNDLE_DIR/bin"
-SHA256SUMS="$BUNDLE_DIR/SHA256SUMS"
+# DESTDIR-aware staged install for the unified obsidian binary.
+# Usage: DESTDIR=/custom/path bash installer/install.sh
+#        (runs live when called without DESTDIR — but CI uses DESTDIR= staging)
+DESTDIR="${DESTDIR:-}"
+PREFIX="${PREFIX:-/usr}"
+DRY_RUN="${DRY_RUN:-0}"
+ENABLE_SERVICES="${ENABLE_SERVICES:-1}"
 
-echo "=== Obsidian Installer ==="
-echo "Verifying checksums..."
+log()  { printf '[install] %s\n' "$*"; }
+warn() { printf '[install] WARN: %s\n' "$*" >&2; }
+run()  { if [ "$DRY_RUN" = 1 ]; then printf '+ %s\n' "$*"; else "$@"; fi; }
+put()  { # put <src> <abs-dest> <mode>
+  [ -f "$1" ] || { warn "optional file missing, skipped: $1"; return 0; }
+  run install -Dm"$3" "$1" "$DESTDIR$2"
+}
 
-if [ ! -f "$SHA256SUMS" ]; then
-    echo "FAIL: SHA256SUMS not found at $SHA256SUMS"
-    exit 1
+# --- locate the single obsidian binary --------------------------------------
+BIN="${OBSIDIAN_BIN:-}"
+for c in "$PWD/target/release/obsidian" "$PWD/target/debug/obsidian" "$(command -v obsidian 2>/dev/null || true)"; do
+  [ -n "$BIN" ] && break
+  [ -n "$c" ] && [ -x "$c" ] && BIN="$c"
+done
+[ -n "$BIN" ] || { printf '[install] ERROR: obsidian binary not found (set OBSIDIAN_BIN)\n' >&2; exit 1; }
+
+run install -Dm0755 "$BIN" "$PREFIX/bin/obsidian"
+log "installed $PREFIX/bin/obsidian"
+
+# --- legacy name compatibility (symlinks; skipped on request) --------------
+if [ "${CREATE_COMPAT_SYMLINKS:-1}" = 1 ]; then
+  for n in obsidiand obsidianctl obsidian-adapter; do
+    run ln -sfn obsidian "$DESTDIR$PREFIX/bin/$n"
+  done
 fi
+# NOTE: symlinks require argv[0] dispatch in the binary. If the binary only
+# dispatches on subcommands, emit wrapper scripts instead:
+#   ln -sfn obsidian ... and write exec "$PREFIX/bin/obsidian" <subcommand>
 
-if ! sha256sum -c "$SHA256SUMS" >/dev/null 2>&1; then
-    echo "FAIL: Checksum verification failed"
-    exit 1
+# --- systemd units (repo-relative, never "installer/"-prefixed) ------------
+UNIT_SRC="$PWD/packaging/systemd"
+UNIT_DST="/usr/lib/systemd/system"
+put "$UNIT_SRC/obsidian.service"             "$UNIT_DST/obsidian.service"             0644
+put "$UNIT_SRC/obsidian.socket"              "$UNIT_DST/obsidian.socket"              0644
+put "$UNIT_SRC/mihomo-slim.service"          "$UNIT_DST/mihomo-slim.service"          0644
+for d in "$UNIT_SRC"/*.service.d; do
+  [ -d "$d" ] || continue
+  for f in "$d"/*; do
+    [ -f "$f" ] || continue
+    put "$f" "$UNIT_DST/$(basename "$d")/$(basename "$f")" 0644
+  done
+done
+
+# --- config, data, optional assets -----------------------------------------
+put "$PWD/installer/obsidian-default.nft"     "/etc/obsidian/obsidian-default.nft"     0644
+put "$PWD/packaging/obsidian/obsidian.toml"   "/etc/obsidian/obsidian.toml"            0640
+put "$PWD/packaging/mihomo/mihomo"            "/usr/libexec/obsidian/mihomo"           0755
+put "$PWD/packaging/mihomo/NOTICE"            "/usr/share/obsidian/mihomo/NOTICE"      0644
+put "$PWD/packaging/tmpfiles.d/obsidian.conf" "/usr/lib/tmpfiles.d/obsidian.conf"    0644
+put "$PWD/packaging/polkit/org.obsidian.firewall.policy" \
+    "/usr/share/polkit-1/actions/org.obsidian.firewall.policy" 0644
+
+# --- only touch the live system when not staging ---------------------------
+if [ -z "$DESTDIR" ] && [ "$ENABLE_SERVICES" = 1 ] && command -v systemctl >/dev/null 2>&1; then
+  run systemctl daemon-reload
+  run systemctl enable --now obsidian.socket obsidian.service
+else
+  log "staged under DESTDIR='${DESTDIR}' — no systemctl/daemon-reload performed"
 fi
-echo "All checksums verified successfully."
-echo ""
-
-echo "Installing binaries..."
-cp "$BIN_DIR/obsidiand" /usr/local/bin/obsidiand
-cp "$BIN_DIR/obsidianctl" /usr/local/bin/obsidianctl
-cp "$BIN_DIR/obsidian-adapter" /usr/local/bin/obsidian-adapter
-if [ -f "$BIN_DIR/mihomo-slim" ]; then
-    cp "$BIN_DIR/mihomo-slim" /usr/local/bin/mihomo-slim
-fi
-if [ -f "$BIN_DIR/mihomo-slim.gz" ]; then
-    cp "$BIN_DIR/mihomo-slim.gz" /usr/local/bin/mihomo-slim.gz
-fi
-
-if [ -f "$BUNDLE_DIR/uninstall.sh" ]; then
-    cp "$BUNDLE_DIR/uninstall.sh" /usr/local/bin/obsidian-uninstall.sh
-    chmod +x /usr/local/bin/obsidian-uninstall.sh
-fi
-
-echo "Installing systemd units..."
-cp "$BUNDLE_DIR/systemd/units/obsidiand.socket" /etc/systemd/system/obsidiand.socket
-cp "$BUNDLE_DIR/systemd/units/obsidiand.service" /etc/systemd/system/obsidiand.service
-cp "$BUNDLE_DIR/systemd/units/mihomo-slim.service" /etc/systemd/system/mihomo-slim.service
-mkdir -p /etc/systemd/system/mihomo-slim.service.d
-cp "$BUNDLE_DIR/systemd/dropins/99-memory.conf" /etc/systemd/system/mihomo-slim.service.d/99-memory.conf
-
-systemctl daemon-reload
-
-echo "Installing nftables template..."
-cp "$BUNDLE_DIR/nft/obsidian-default.nft" /etc/nftables.conf
-
-systemctl enable obsidiand.socket
-
-echo ""
-echo "=== Obsidian installed successfully ==="
-echo "Recovery commands (run if needed):"
-echo "  sudo nft delete table inet obsidian_test 2>/dev/null || true"
-echo "  sudo nft delete table inet obsidian 2>/dev/null || true"
-echo "  sudo systemctl restart NetworkManager firewalld 2>/dev/null || true"
-echo ""
-echo "To uninstall, run: sudo /usr/local/bin/obsidian-uninstall.sh"

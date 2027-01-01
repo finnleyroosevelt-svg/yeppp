@@ -9,6 +9,10 @@ license.workspace = true
 name = "obsidianctl"
 path = "src/main.rs"
 
+[lib]
+name = "obsidian_ctl"
+path = "src/lib.rs"
+
 [dependencies]
 obsidian-common = { path = "../obsidian-common" }
 clap = { workspace = true }
