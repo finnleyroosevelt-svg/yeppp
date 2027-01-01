@@ -1,0 +1,165 @@
+
+===== ENVIRONMENT PROBE =====
+kernel: 7.0.0-1024-azure
+date: Fri Jan  1 20:45:17 UTC 2027
+CAP_NET_ADMIN: 1
+Bounding set =cap_chown,cap_dac_override,cap_dac_read_search,cap_fowner,cap_fsetid,cap_kill,cap_setgid,cap_setuid,cap_setpcap,cap_linux_immutable,cap_net_bind_service,cap_net_broadcast,cap_net_admin,cap_net_raw,cap_ipc_lock,cap_ipc_owner,cap_sys_module,cap_sys_rawio,cap_sys_chroot,cap_sys_ptrace,cap_sys_pacct,cap_sys_admin,cap_sys_boot,cap_sys_nice,cap_sys_resource,cap_sys_time,cap_sys_tty_config,cap_mknod,cap_lease,cap_audit_write,cap_audit_control,cap_setfcap,cap_mac_override,cap_mac_admin,cap_syslog,cap_wake_alarm,cap_block_suspend,cap_audit_read,cap_perfmon,cap_bpf,cap_checkpoint_restore
+TUN_DEVICE: present
+CGROUP: v2
+CGROUP_WRITABLE: yes
+bpftool: /usr/sbin/bpftool
+ip: /usr/sbin/ip
+nft: /usr/sbin/nft
+
+===== BINARY PRESENCE =====
+OK: /tmp/obsidian-bin/obsidiand
+MISSING: /tmp/obsidian-bin/obsidianctl
+OK: /tmp/obsidian-bin/obsidian-adapter
+MISSING: /tmp/obsidian-bin/mihomo-slim
+
+===== CHECKSUMS =====
+427cd8cd5ab849452b40922e2337bc23f37dac6141d9fc75ee45cb9c11115af5  patches/0001-slim-mihomo.patch
+
+===== UNIT TESTS =====
+test storage_integrity_check_in_memory ... ok
+test storage_ipv6_rule_roundtrip ... ok
+test storage_migration_version ... ok
+test storage_pending_and_events ... ok
+test storage_pending_roundtrip ... ok
+test storage_roundtrip ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Doc-tests obsidian_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+UNIT_EXIT: 0
+
+===== CAPABILITY: NETNS CREATE =====
+netns_create_exit: 0
+
+===== NFTABLES COUNTERS IN NETNS =====
+nft_load_exit: 0
+PASS: test table exists in netns
+PASS: host root namespace clean
+table inet obsidian_test {
+	chain input {
+		type filter hook input priority filter; policy accept;
+		counter packets 0 bytes 0
+	}
+
+	chain output {
+		type filter hook output priority filter; policy accept;
+		counter packets 0 bytes 0
+	}
+}
+
+===== DNS BIND INSIDE NETNS =====
+DNS_BIND_OK
+DNS_BIND_EXIT: 0
+
+===== TUN DEVICE CHECK =====
+PASS: /dev/net/tun present
+TUN_CREATE: ok
+
+===== BPF LOAD TEST =====
+BPF_OBJ: /__w/New-Obsidian/New-Obsidian/target/debug/build/obsidian-bpf/7e74f2b6fb6746f9/out/bpf_lsm_tracker.bpf.o
+libbpf: prog 'handle_socket_connect': BPF program load failed: -EACCES
+libbpf: prog 'handle_socket_connect': -- BEGIN PROG LOAD LOG --
+0: R1=ctx() R10=fp0
+; int BPF_PROG(handle_socket_connect, struct socket *sock, struct sockaddr *address, int addrlen) @ bpf_lsm_tracker.bpf.c:253
+0: (79) r8 = *(u64 *)(r1 +8)
+func 'bpf_lsm_socket_connect' arg1 has btf_id 156833 type STRUCT 'sockaddr'
+1: R1=ctx() R8=trusted_ptr_sockaddr()
+1: (79) r9 = *(u64 *)(r1 +0)
+func 'bpf_lsm_socket_connect' arg0 has btf_id 156846 type STRUCT 'socket'
+2: R1=ctx() R9=trusted_ptr_socket()
+; struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf(); @ bpf_lsm_tracker.bpf.c:255
+2: (85) call bpf_get_current_task_btf#158     ; R0=trusted_ptr_task_struct()
+3: (b7) r1 = 0                        ; R1=0
+; struct enf_ident init = {}; @ bpf_lsm_tracker.bpf.c:258
+4: (7b) *(u64 *)(r10 -88) = r1        ; R1=0 R10=fp0 fp-88=0
+5: (7b) *(u64 *)(r10 -96) = r1        ; R1=0 R10=fp0 fp-96=0
+6: (7b) *(u64 *)(r10 -104) = r1       ; R1=0 R10=fp0 fp-104=0
+7: (7b) *(u64 *)(r10 -112) = r1       ; R1=0 R10=fp0 fp-112=0
+8: (7b) *(u64 *)(r10 -120) = r1       ; R1=0 R10=fp0 fp-120=0
+9: (7b) *(u64 *)(r10 -128) = r1       ; R1=0 R10=fp0 fp-128=0
+10: (7b) *(u64 *)(r10 -136) = r1      ; R1=0 R10=fp0 fp-136=0
+11: (7b) *(u64 *)(r10 -144) = r1      ; R1=0 R10=fp0 fp-144=0
+; __u8 ipv6_addr[16] = {}; @ bpf_lsm_tracker.bpf.c:262
+12: (7b) *(u64 *)(r10 -152) = r1      ; R1=0 R10=fp0 fp-152=0
+13: (7b) *(u64 *)(r10 -160) = r1      ; R1=0 R10=fp0 fp-160=0
+14: (b4) w1 = 0                       ; R1=0
+; if (address && address->sa_family == AF_INET) { @ bpf_lsm_tracker.bpf.c:264
+15: (15) if r8 == 0x0 goto pc+314     ; R8=trusted_ptr_sockaddr()
+16: (69) r2 = *(u16 *)(r8 +0)         ; R2=scalar(smin=smin32=0,smax=umax=smax32=umax32=0xffff,var_off=(0x0; 0xffff)) R8=trusted_ptr_sockaddr()
+17: (56) if w2 != 0x2 goto pc+5 23: R0=trusted_ptr_task_struct() R1=0 R2=scalar(smin=smin32=0,smax=umax=smax32=umax32=0xffff,var_off=(0x0; 0xffff)) R8=trusted_ptr_sockaddr() R9=trusted_ptr_socket() R10=fp0 fp-88=0 fp-96=0 fp-104=0 fp-112=0 fp-120=0 fp-128=0 fp-136=0 fp-144=0 fp-152=0 fp-160=0
+; } else if (address && address->sa_family == AF_INET6) { @ bpf_lsm_tracker.bpf.c:268
+23: (69) r2 = *(u16 *)(r8 +0)         ; R2=scalar(smin=smin32=0,smax=umax=smax32=umax32=0xffff,var_off=(0x0; 0xffff)) R8=trusted_ptr_sockaddr()
+24: (56) if w2 != 0xa goto pc+305     ; R2=10
+25: (b7) r2 = 8                       ; R2=8
+26: (bf) r3 = r8                      ; R3=trusted_ptr_sockaddr() R8=trusted_ptr_sockaddr()
+27: (0f) r3 += r2                     ; R2=8 R3=trusted_ptr_sockaddr(off=8)
+; __builtin_memcpy(ipv6_addr, sin6->sin6_addr.in6_u.u6_addr8, 16); @ bpf_lsm_tracker.bpf.c:270
+28: (61) r2 = *(u32 *)(r3 +8)
+access beyond struct sockaddr at off 16 size 4
+processed 536 insns (limit 1000000) max_states_per_insn 0 total_states 31 peak_states 31 mark_read 0
+-- END PROG LOAD LOG --
+libbpf: prog 'handle_socket_connect': failed to load: -EACCES
+libbpf: failed to load object '/__w/New-Obsidian/New-Obsidian/target/debug/build/obsidian-bpf/7e74f2b6fb6746f9/out/bpf_lsm_tracker.bpf.o'
+Error: failed to load object file
+BPF_LOAD_EXIT: 255
+
+===== CGROUP V2 MEMORY (if writable) =====
+memory.high: 
+memory.max: 
+memory.current: 
+memory.peak: 
+
+===== VMRSS MEASUREMENT (obsidiand) =====
+obsidiand PID=1565 VmRSS=9280kB
+
+===== MIHOMO VmRSS (if binary present) =====
+BLOCKED: mihomo-slim binary not present
+
+===== COLD WAKE LATENCY (obsidianctl) =====
+BLOCKED: obsidianctl not present
+
+===== IDLE-EXIT CYCLE =====
+{"timestamp":"2027-01-01T20:46:26.990197Z","level":"INFO","fields":{"message":"starting obsidiand"},"target":"obsidiand"}
+{"timestamp":"2027-01-01T20:46:26.990951Z","level":"WARN","fields":{"message":"trusted executable not registered (/usr/bin/obsidian-adapter): No such file or directory (os error 2)"},"target":"obsidian_core::daemon"}
+{"timestamp":"2027-01-01T20:46:26.990974Z","level":"WARN","fields":{"message":"trusted executable not registered (/usr/libexec/obsidian/mihomo): No such file or directory (os error 2)"},"target":"obsidian_core::daemon"}
+libbpf: prog 'handle_socket_connect': BPF program load failed: -EACCES
+libbpf: prog 'handle_socket_connect': -- BEGIN PROG LOAD LOG --
+IDLE_EXIT_TEST: completed (timeout 5s)
+
+===== STABILITY / SOAK (FD + memory leak check) =====
+soak iter=1 fd=15 rss=9180kB
+soak iter=2 fd=15 rss=9180kB
+soak iter=3 fd=15 rss=9180kB
+soak iter=4 fd=15 rss=9180kB
+soak iter=5 fd=15 rss=9180kB
+soak iter=6 fd=15 rss=9180kB
+soak iter=7 fd=15 rss=9180kB
+soak iter=8 fd=15 rss=9180kB
+soak iter=9 fd=15 rss=9180kB
+soak iter=10 fd=15 rss=9180kB
+soak iter=11 fd=15 rss=9180kB
+soak iter=12 fd=15 rss=9180kB
+soak iter=13 fd=15 rss=9180kB
+soak iter=14 fd=15 rss=9180kB
+soak iter=15 fd=15 rss=9180kB
+soak iter=16 fd=15 rss=9180kB
+soak iter=17 fd=15 rss=9180kB
+soak iter=18 fd=15 rss=9180kB
+soak iter=19 fd=15 rss=9180kB
+soak iter=20 fd=15 rss=9180kB
+SOAK: completed
+
+===== TEARDOWN / ZERO RESIDUE =====
+PASS: zero residue
+
+===== DONE =====

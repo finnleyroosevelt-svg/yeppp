@@ -3,7 +3,7 @@ use obsidian_adapter::Args as AdapterArgs;
 use obsidian_daemon::Args as DaemonArgs;
 use obsidian_ctl::Cli as CtlCli;
 use std::ffi::OsString;
-use std::process::ExitCode;
+
 
 #[derive(Parser, Debug)]
 #[command(name = "obsidian", version, about = "Obsidian Linux Core")]
@@ -48,7 +48,7 @@ enum Cmd {
 }
 
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let res: anyhow::Result<()> = match cli.cmd {
         // In-process daemon: call library directly, no exec shim
@@ -100,10 +100,11 @@ async fn main() -> ExitCode {
         }
     };
     match res {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {}
         Err(e) => {
             eprintln!("error: {e:#}");
-            ExitCode::FAILURE
+            std::process::exit(1);
         }
     }
+    Ok(())
 }
