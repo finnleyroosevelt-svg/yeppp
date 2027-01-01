@@ -193,7 +193,7 @@ jobs:
         run: |
           set -euo pipefail
           # Run tests serialised to avoid env-var races between tests
-          RUSTFLAGS="-A warnings" cargo test --package obsidian-core --locked --test-threads=1 2>&1 | tail -20
+          RUSTFLAGS="-A warnings" cargo test --package obsidian-core --locked -- --test-threads=1 2>&1 | tail -20
 
       # --- Check 8: nftables ruleset presence check script validation ---
       - name: Validate check-state.sh nftables logic
