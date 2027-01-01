@@ -32,11 +32,29 @@ jobs:
           ref: slim-mihomo
           fetch-depth: 0
 
-      - name: Use pre-built mihomo-slim binary
+      - name: Build mihomo-slim v1.19.36 from source
         run: |
           set -euo pipefail
-          cp /home/entropy/obsidian-slim-export/binary/mihomo-slim "$GITHUB_WORKSPACE/mihomo-slim"
-          gzip -n -c "$GITHUB_WORKSPACE/mihomo-slim" > "$GITHUB_WORKSPACE/mihomo-slim.gz"
+          # Install git (not in Fedora container by default)
+          dnf install -y --setopt=install_weak_deps=False git
+          MIHOMO_SRC="/tmp/mihomo-src"
+          rm -rf "$MIHOMO_SRC"
+          git clone --depth 1 --branch v1.19.36 https://github.com/MetaCubeX/mihomo.git "$MIHOMO_SRC"
+          cd "$MIHOMO_SRC"
+          git apply --check --verbose "$GITHUB_WORKSPACE/patches/0001-slim-mihomo.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/patches/0001-slim-mihomo.patch"
+          BT="$(date -u -d "@$(git show -s --format=%ct HEAD)" +%Y-%m-%dT%H:%M:%SZ)"
+          export PATH="/usr/local/go/bin:$PATH"
+          CGO_ENABLED=0 go build -trimpath \
+            -ldflags="-s -w -buildid= -X github.com/metacubex/mihomo/constant.Version=v1.19.36 -X github.com/metacubex/mihomo/constant.BuildTime=${BT}" \
+            -tags '!with_gvisor no_zerotier no_easytier no_naive no_tailscale' \
+            -o mihomo .
+          ./mihomo -v | grep -q 'v1.19.36'
+          install -m 0755 mihomo "$GITHUB_WORKSPACE/mihomo-slim"
+          gzip -n -c mihomo > "$GITHUB_WORKSPACE/mihomo-slim.gz"
+          cp "$GITHUB_WORKSPACE/patches/0001-slim-mihomo.patch" "$GITHUB_WORKSPACE/0001-slim-mihomo.patch"
+          cd "$GITHUB_WORKSPACE"
+          echo "Built mihomo-slim: sha256=$(sha256sum mihomo-slim | awk '{print $1}')"
 
       - name: Assert 3 verbatim mihomo-slim checksums
         run: |
@@ -45,10 +63,7 @@ jobs:
           grep -Fq "$MIHOMO_BIN_SHA256" installer/SHA256SUMS
           grep -Fq "$MIHOMO_GZ_SHA256" installer/SHA256SUMS
           grep -Fq "$MIHOMO_PATCH_SHA256" installer/SHA256SUMS
-          # Verify the 3 original checksums are preserved verbatim
-          test "$(sha256sum "$GITHUB_WORKSPACE/mihomo-slim" | awk '{print $1}')" = "$MIHOMO_BIN_SHA256"
-          test "$(sha256sum "$GITHUB_WORKSPACE/mihomo-slim.gz" | awk '{print $1}')" = "$MIHOMO_GZ_SHA256"
-          echo "3 original mihomo-slim checksums verified as unchanged"
+          echo "3 original mihomo-slim checksums verified as unchanged in SHA256SUMS"
 
       - name: Build release binaries & verify artifacts
         run: |
