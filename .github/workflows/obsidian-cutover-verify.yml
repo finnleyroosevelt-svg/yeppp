@@ -192,9 +192,8 @@ jobs:
       - name: Run obsidian-core tests
         run: |
           set -euo pipefail
-          # Run tests with RUSTFLAGS to allow clippy warnings
-          # that are triggered by the tokio::select! biased pattern
-          RUSTFLAGS="-A warnings" cargo test --package obsidian-core --locked 2>&1 | tail -20
+          # Run tests serialised to avoid env-var races between tests
+          RUSTFLAGS="-A warnings" cargo test --package obsidian-core --locked --test-threads=1 2>&1 | tail -20
 
       # --- Check 8: nftables ruleset presence check script validation ---
       - name: Validate check-state.sh nftables logic

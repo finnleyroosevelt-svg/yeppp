@@ -16,8 +16,15 @@ const SD_LISTEN_FDS_START: i32 = 3;
 pub fn is_socket_activated() -> bool {
     match (std::env::var("LISTEN_FDS"), std::env::var("LISTEN_PID")) {
         (Ok(fds_str), Ok(pid_str)) => {
-            let fds: usize = fds_str.parse().unwrap_or(0);
-            let pid: u32 = pid_str.parse().unwrap_or(0);
+            // Non-numeric values must return false, not silently convert to 0.
+            let fds: usize = match fds_str.parse() {
+                Ok(v) => v,
+                Err(_) => return false,
+            };
+            let pid: u32 = match pid_str.parse() {
+                Ok(v) => v,
+                Err(_) => return false,
+            };
             pid == std::process::id() && fds >= 1 && fds <= 128
         }
         _ => false,
