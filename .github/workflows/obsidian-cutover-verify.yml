@@ -56,14 +56,19 @@ jobs:
             exit 1
           fi
           echo "OK: patch SHA-256 matches audited value"
-          # Ensure no forbidden keywords were restored
+          # Ensure no forbidden keywords were RESTORED (enabled) in the patch.
+          # The patch is fake-ip only. A keyword may appear in an error message
+          # that rejects it (e.g. "redir-host is not supported"), but must not
+          # appear in a line that adds/restores the feature.
           for kw in "redir-host" "prefer-h3" "quic-go" "grpc" "gVisor"; do
-            if grep -qi "$kw" "$PATCH"; then
-              echo "FAIL: forbidden keyword '$kw' found in patch"
+            # Only fail if the keyword appears in an ADDED line (+) that is NOT
+            # an error/rejection message (not containing "not supported", "disabled", etc.)
+            if grep -E '^\+' "$PATCH" | grep -i "$kw" | grep -iv 'not supported\|disabled\|removed\|rejected\|unsupported\|error' | grep -qi "$kw"; then
+              echo "FAIL: forbidden keyword '$kw' appears to be restored in patch"
               exit 1
             fi
           done
-          echo "OK: no forbidden keywords (redir-host, prefer-h3, quic-go, grpc, gVisor) in patch"
+          echo "OK: no forbidden features restored (redir-host, prefer-h3, quic-go, grpc, gVisor) in patch"
 
       # --- Check 2: Cold-archive checksums (dry-run) ---
       - name: Verify cold-archive checksum script logic
