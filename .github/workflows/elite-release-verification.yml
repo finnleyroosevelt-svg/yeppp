@@ -181,7 +181,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: obsidian-artifacts-fedora
-          path:
+          path: |
             dist/bin/
             dist/systemd/
             dist/nft/
