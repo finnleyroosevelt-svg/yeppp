@@ -241,18 +241,12 @@ jobs:
           echo "=== Verifying artifact structure ==="
           test -f dist/SHA256SUMS
           test -d dist/bin
-          test -x dist/bin/obsidiand
-          test -x dist/bin/obsidianctl
-          test -x dist/bin/obsidian-adapter
-          # Check systemd directory (may be flat or nested depending on artifact download)
-          if [ -d dist/systemd/units ]; then
-            echo "PASS: dist/systemd/units exists"
-          elif [ -d dist/units ]; then
-            echo "PASS: dist/units exists (flat layout)"
-          else
-            echo "FAIL: no systemd units directory found"
-            exit 1
-          fi
+          # Artifact download may not preserve exec bits; chmod to be safe
+          chmod +x dist/bin/obsidiand dist/bin/obsidianctl dist/bin/obsidian-adapter 2>/dev/null || true
+          test -f dist/bin/obsidiand
+          test -f dist/bin/obsidianctl
+          test -f dist/bin/obsidian-adapter
+          test -d dist/systemd/units
           test -d dist/nft
           echo "PASS: Artifact structure verified"
 
