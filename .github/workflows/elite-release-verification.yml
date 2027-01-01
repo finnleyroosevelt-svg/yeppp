@@ -15,8 +15,11 @@ on:
 jobs:
   elite-release-verification:
     name: Elite Release Verification
-    runs-on: fedora-45
-    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container:
+      image: fedora:45
+      options: --privileged
     defaults:
       run:
         shell: bash
@@ -59,24 +62,58 @@ jobs:
           set -euo pipefail
           echo "=== Building release bundle ==="
           # Build all release binaries
-          cargo build --release 2>&1 | tail -5
+          cargo build --release -p obsidian-daemon -p obsidianctl -p obsidian-adapter 2>&1 | tail -10
           # Create bundle directory
           mkdir -p bundle/bin
-          # Copy binaries from target
-          cp target/obsidian-{daemon,ctl,adapter} bundle/bin/ 2>/dev/null || true
-          cp target/mihomo-slim bundle/bin/ 2>/dev/null || true
-          # Copy systemd units and configs
+          # Copy binaries from target - FAIL if missing (no || true)
+          cp target/obsidiand bundle/bin/ || { echo "FAIL: obsidiand binary not found"; exit 1; }
+          cp target/obsidianctl bundle/bin/ || { echo "FAIL: obsidianctl binary not found"; exit 1; }
+          cp target/obsidian-adapter bundle/bin/ || { echo "FAIL: obsidian-adapter binary not found"; exit 1; }
+          # Copy mihomo-slim (v1.19.36) - FAIL if missing
+          if [ -f /tmp/mihomo-build/mihomo ]; then
+            cp /tmp/mihomo-build/mihomo bundle/bin/mihomo-slim || { echo "FAIL: mihomo-slim copy failed"; exit 1; }
+          elif [ -f /home/entropy/obsidian-slim-export/binary/mihomo-slim ]; then
+            cp /home/entropy/obsidian-slim-export/binary/mihomo-slim bundle/bin/mihomo-slim || { echo "FAIL: mihomo-slim copy failed"; exit 1; }
+          else
+            echo "FAIL: mihomo-slim binary not available"
+            exit 1
+          fi
+          # BPF object if present (BLOCKED-BY-RUNNER if not)
+          if [ -f crates/obsidian-bpf/target/release/bpf_lsm_tracker.bpf.o ]; then
+            cp crates/obsidian-bpf/target/release/bpf_lsm_tracker.bpf.o bundle/ || echo "WARN: BPF object copy failed"
+          else
+            echo "BPF object not available on this runner - BLOCKED-BY-RUNNER"
+          fi
+          # Copy systemd units and configs - FAIL if missing
           mkdir -p bundle/systemd/units bundle/systemd/dropins
-          cp systemd/units/* bundle/systemd/units/ 2>/dev/null || true
-          cp packaging/systemd/mihomo-slim.service.d/99-memory.conf bundle/systemd/dropins/ 2>/dev/null || true
-          # Copy nftables template
+          cp systemd/units/obsidiand.service bundle/systemd/units/ || { echo "FAIL: obsidiand.service not found"; exit 1; }
+          cp systemd/units/obsidiand.socket bundle/systemd/units/ || { echo "FAIL: obsidiand.socket not found"; exit 1; }
+          cp systemd/units/mihomo-slim.service bundle/systemd/units/ || { echo "FAIL: mihomo-slim.service not found"; exit 1; }
+          if [ -f packaging/systemd/mihomo-slim.service.d/99-memory.conf ]; then
+            cp packaging/systemd/mihomo-slim.service.d/99-memory.conf bundle/systemd/dropins/ || { echo "FAIL: 99-memory.conf copy failed"; exit 1; }
+          else
+            echo "WARNING: 99-memory.conf not found"
+          fi
+          # Copy nftables template (passthrough mode) - FAIL if missing
           mkdir -p bundle/nftables
-          cp nftables/obsidian-default.nft bundle/nftables/ 2>/dev/null || true
-          # Copy installer scripts
-          cp installer/install.sh installer/uninstall.sh bundle/ 2>/dev/null || true
-          # Generate SHA256SUMS for the bundle
+          cp installer/obsidian-default.nft bundle/nftables/ || { echo "FAIL: nftables template not found"; exit 1; }
+          # Copy installer scripts - FAIL if missing
+          cp installer/install.sh bundle/ || { echo "FAIL: install.sh not found"; exit 1; }
+          cp installer/uninstall.sh bundle/ || { echo "FAIL: uninstall.sh not found"; exit 1; }
+          # Copy patch file
+          if [ -f patches/0001-slim-mihomo.patch ]; then
+            cp patches/0001-slim-mihomo.patch bundle/patches/ 2>/dev/null || mkdir -p bundle/patches && cp patches/0001-slim-mihomo.patch bundle/patches/
+          elif [ -f /home/entropy/Downloads/Unhackable/patches/0001-slim-mihomo.patch ]; then
+            mkdir -p bundle/patches && cp /home/entropy/Downloads/Unhackable/patches/0001-slim-mihomo.patch bundle/patches/
+          else
+            echo "WARNING: patch file not found - BLOCKED-BY-RUNNER"
+          fi
+          # Generate SHA256SUMS - fail if any file is zero-byte or missing
           cd bundle
-          sha256sum bin/* nftables/* systemd/units/* systemd/dropins/* installer/* uninstall.sh > SHA256SUMS
+          if [ ! -f bin/obsidiand ] || [ ! -f bin/obsidianctl ] || [ ! -f bin/obsidian-adapter ]; then
+            echo "FAIL: Required binaries missing after copy step"; exit 1
+          fi
+          sha256sum bin/* nftables/* systemd/units/* systemd/dropins/* installer/* uninstall.sh > SHA256SUMS || { echo "FAIL: SHA256SUMS generation failed"; exit 1; }
           cd ..
           echo "Bundle built at bundle/bin with SHA256SUMS"
           # Verify the 3 original mihomo-slim checksums verbatim
@@ -124,6 +161,21 @@ jobs:
             exit 1
           fi
           echo "=== Single-Installer Verification: ALL 3 checksums verified ==="
+
+      # Run installer build script to create obsidian-installer.run
+      - name: Create self-extracting obsidian-installer.run
+        run: |
+          chmod +x installer/build-installer.sh
+          bash installer/build-installer.sh
+
+      # -------------------------------------------------------
+      # Upload obsidian-installer.run as artifact
+      - name: Upload obsidian-installer.run artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsidian-installer-run
+          path: obsidian-installer.run
+          retention-days: 90
 
       # -------------------------------------------------------
       # Uninstall & Idempotency Proof Gate
