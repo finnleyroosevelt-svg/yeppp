@@ -81,7 +81,7 @@ jobs:
       - name: Build release binaries & generate SHA256SUMS
         run: |
           set -euo pipefail
-          cargo build --release --workspace
+          cargo build --release -p obsidian-daemon -p obsidianctl -p obsidian-adapter
           mkdir -p dist/bin dist/systemd/units dist/systemd/dropins dist/nft
 
           for bin in obsidiand obsidianctl obsidian-adapter; do
@@ -210,7 +210,8 @@ jobs:
       - name: Static, CLI parity & config validation gates
         run: |
           set -euo pipefail
-          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test -p obsidian-daemon -p obsidianctl -p obsidian-adapter
+          cargo clippy -p obsidian-daemon -p obsidianctl -p obsidian-adapter --all-targets -- -D warnings
           find . -maxdepth 4 -name '*.sh' -print0 | xargs -0 -r shellcheck -x
           for unit in systemd/units/*.service systemd/units/*.socket; do
             [ -e "$unit" ] && systemd-analyze verify "$unit" || true
