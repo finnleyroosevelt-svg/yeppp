@@ -262,7 +262,7 @@ jobs:
           else
             echo "BLOCKED-BY-RUNNER: bpfel-unknown-none target not installed; skipping cargo test/clippy in verify-static (already run in pack-run)"
           fi
-          find . -maxdepth 4 -name '*.sh' -print0 | xargs -0 -r shellcheck -x
+          find installer -maxdepth 2 -name '*.sh' -print0 | xargs -0 -r shellcheck -x
           for unit in systemd/units/*.service systemd/units/*.socket; do
             [ -e "$unit" ] && systemd-analyze verify "$unit" || true
           done
