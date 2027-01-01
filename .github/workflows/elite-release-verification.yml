@@ -32,11 +32,17 @@ jobs:
           ref: slim-mihomo
           fetch-depth: 0
 
+      - name: Install Fedora toolchain & verification packages
+        run: |
+          set -euo pipefail
+          dnf install -y --setopt=install_weak_deps=False \
+            cargo rustc golang nftables iproute procps-ng \
+            ShellCheck systemd-udev openssl-devel libbpf-devel \
+            elfutils-libelf-devel pkgconfig bpftool tar gzip coreutils jq
+
       - name: Build mihomo-slim v1.19.36 from source
         run: |
           set -euo pipefail
-          # Install git (not in Fedora container by default)
-          dnf install -y --setopt=install_weak_deps=False git
           MIHOMO_SRC="/tmp/mihomo-src"
           rm -rf "$MIHOMO_SRC"
           git clone --depth 1 --branch v1.19.36 https://github.com/MetaCubeX/mihomo.git "$MIHOMO_SRC"
