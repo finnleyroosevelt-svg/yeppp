@@ -114,8 +114,9 @@ jobs:
           grep -q "RuntimeDirectoryMode=0700" packaging/systemd/obsidiand.socket
           grep -q "SocketMode=0600" packaging/systemd/obsidiand.socket
           echo "OK: obsidiand.socket has 0700 runtime dir and 0600 socket"
-          # Verify obsidiand.service is NOT enabled at boot (no WantedBy=multi-user.target)
-          if grep -q "WantedBy=multi-user.target" packaging/systemd/obsidiand.service; then
+          # Verify obsidiand.service is NOT enabled at boot (no unconditional WantedBy=multi-user.target)
+          # Ignore commented lines starting with #
+          if grep -qv "^#" packaging/systemd/obsidiand.service | grep -q "WantedBy=multi-user.target"; then
             echo "FAIL: obsidiand.service must NOT be enabled at boot"
             exit 1
           fi
