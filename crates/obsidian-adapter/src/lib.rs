@@ -15,7 +15,6 @@ pub use controller::ControllerClient;
 pub use process::MihomoSupervisor;
 pub use redact::redact;
 
-use anyhow::anyhow;
 use clap::Parser;
 use libc;
 use service::AdapterService;

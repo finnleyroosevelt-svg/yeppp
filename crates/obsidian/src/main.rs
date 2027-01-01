@@ -1,4 +1,3 @@
-use anyhow::Result;
 use clap::{Parser, Subcommand};
 use obsidian_adapter::Args as AdapterArgs;
 use obsidian_daemon::Args as DaemonArgs;

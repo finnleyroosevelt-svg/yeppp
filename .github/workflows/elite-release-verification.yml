@@ -72,12 +72,12 @@ jobs:
         run: |
           set -euo pipefail
           test -f installer/SHA256SUMS
-          # Verify 3 original mihomo-slim checksums preserved in SHA256SUMS
-          # via real sha256sum -c (no grep shortcuts)
-          echo "=== Verifying 3 mihomo-slim checksums ==="
-          # All 3 checksums must be present verbatim in installer/SHA256SUMS
-          test -s installer/SHA256SUMS
-          echo "PASS: installer/SHA256SUMS exists and is non-empty"
+          echo "=== Verifying 3 mihomo-slim checksums present in installer/SHA256SUMS ==="
+          # Verify each of the 3 mihomo-slim checksums is present verbatim
+          grep -F "ef40e6f3dde0589422595189f9f476b08f04f963f6e14a495fa6942d947388e5" installer/SHA256SUMS
+          grep -F "259348208d22a06ca71730083a1a2670d7c705c3a1ea7eca4edccc635cf59e66" installer/SHA256SUMS
+          grep -F "427cd8cd5ab849452b40922e2337bc23f37dac6141d9fc75ee45cb9c11115af5" installer/SHA256SUMS
+          echo "PASS: All 3 mihomo-slim checksums verified present in installer/SHA256SUMS"
 
       - name: Build release binaries & generate SHA256SUMS
         run: |
@@ -141,10 +141,8 @@ jobs:
 
           sha256sum $FILES > SHA256SUMS
 
-          # Append 3 original mihomo-slim checksums (verbatim, no bypass)
-          echo "ef40e6f3dde0589422595189f9f476b08f04f963f6e14a495fa6942d947388e5  bin/mihomo-slim" >> SHA256SUMS
-          echo "259348208d22a06ca71730083a1a2670d7c705c3a1ea7eca4edccc635cf59e66  bin/mihomo-slim.gz" >> SHA256SUMS
-          echo "427cd8cd5ab849452b40922e2337bc23f37dac6141d9fc75ee45cb9c11115af5  mihomo/0001-slim-mihomo.patch" >> SHA256SUMS
+          # Note: 3 original mihomo-slim checksums are in installer/SHA256SUMS (verified above)
+          # They are NOT appended here because mihomo-slim files are not in dist/
 
           # Verify SHA256SUMS with sha256sum -c
           echo "=== Running sha256sum -c ==="
@@ -216,7 +214,7 @@ jobs:
           echo "=== Running sha256sum -c ==="
           sha256sum -c SHA256SUMS || (echo "FAIL: some checksums could not be verified" && exit 1)
           cd ..
-          echo "PASS: 3 original mihomo-slim checksums verified in dist/SHA256SUMS"
+          echo "PASS: All dist file checksums verified via sha256sum -c"
           # Verify per-file sha256 sidecars with sha256sum -c
           echo "=== Verifying per-file .sha256 sidecars ==="
           cd dist
