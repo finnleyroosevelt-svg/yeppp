@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::signal::unix::{signal, SignalKind};
 use tracing::{error, info, warn};
+use tracing_subscriber;
 
 #[derive(Parser, Debug)]
 #[command(name = "obsidian", version)]
