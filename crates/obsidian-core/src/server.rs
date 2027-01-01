@@ -12,6 +12,7 @@ const SD_LISTEN_FDS_START: i32 = 3;
 /// Check whether systemd socket activation is in effect.
 /// Returns true only if LISTEN_FDS and LISTEN_PID are set and match this process.
 /// Validates LISTEN_FDS count >= 1 and LISTEN_PID matches current process.
+#[allow(clippy::bool_assert_comparison)]
 pub fn is_socket_activated() -> bool {
     match (std::env::var("LISTEN_FDS"), std::env::var("LISTEN_PID")) {
         (Ok(fds_str), Ok(pid_str)) => {
@@ -160,7 +161,7 @@ pub async fn run_server(socket_path: &str, core: Arc<DaemonCore>) -> Result<()> 
     // that arrived at the exact moment the timer fired.
     let idle_timeout = std::time::Duration::from_secs(30);
     let final_window = std::time::Duration::from_millis(50);
-    let mut idle_timer = tokio::time::sleep(idle_timeout);
+    let mut idle_timer = Box::pin(tokio::time::sleep(idle_timeout));
     loop {
         tokio::select! {
             biased;
@@ -168,7 +169,7 @@ pub async fn run_server(socket_path: &str, core: Arc<DaemonCore>) -> Result<()> 
                 match result {
                     Ok((stream, _)) => {
                         // Reset idle timer on every accepted connection.
-                        idle_timer = tokio::time::sleep(idle_timeout);
+                        idle_timer = Box::pin(tokio::time::sleep(idle_timeout));
                         let core = core.clone();
                         tokio::spawn(async move {
                             handle_conn(stream, core).await;
@@ -185,7 +186,7 @@ pub async fn run_server(socket_path: &str, core: Arc<DaemonCore>) -> Result<()> 
                 // that arrived at the boundary.
                 match tokio::time::timeout(final_window, listener.accept()).await {
                     Ok(Ok((stream, _))) => {
-                        idle_timer = tokio::time::sleep(idle_timeout);
+                        idle_timer = Box::pin(tokio::time::sleep(idle_timeout));
                         let core = core.clone();
                         tokio::spawn(async move {
                             handle_conn(stream, core).await;
