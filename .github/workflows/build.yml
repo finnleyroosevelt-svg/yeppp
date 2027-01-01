@@ -71,17 +71,41 @@ jobs:
       - name: Use pre-pruned mihomo v1.19.36 source (system stack, no gVisor)
         run: |
           set -euo pipefail
-
-          # Fetch upstream v1.19.36 into scratch dir (no repo bloat, no submodule auth traps)
           MIHOMO_BUILD="/tmp/mihomo-build"
-          git -C "$MIHOMO_BUILD" init || git clone --depth 1 --branch v1.19.36 https://github.com/MetaCubeX/mihomo.git "$MIHOMO_BUILD"
-          # Build mihomo binary (change to build dir, then build with no gVisor tag)
-          cd "$MIHOMO_BUILD" && go build -trimpath -ldflags="-s -w" -tags '!with_gvisor' -o mihomo .
-          # Record output SHA-256 (real output hash, not self-hashed)
-          ACTUAL_SHA256="$(sha256sum "$MIHOMO_BUILD/mihomo" | awk '{print $1}')"
-          echo "NEW_MIHOMO_SHA256=$ACTUAL_SHA256" >> $GITHUB_ENV
-          echo "MIHOMO_BIN=$MIHOMO_BUILD/mihomo" >> $GITHUB_ENV
+          rm -rf "$MIHOMO_BUILD"
+          git clone --depth 1 --branch v1.19.36 https://github.com/MetaCubeX/mihomo.git "$MIHOMO_BUILD"
+          cd "$MIHOMO_BUILD"
+          go build -trimpath -ldflags="-s -w" -tags '!with_gvisor' -o mihomo .
+          ACTUAL_SHA256="$(
+            cd "$MIHOMO_BUILD"
+            sha256sum mihomo | awk '{print $1}'
+          )"
+          echo "NEW_MIHOMO_SHA256=$ACTUAL_SHA256" >> "$GITHUB_ENV"
+          echo "MIHOMO_BIN=$MIHOMO_BUILD/mihomo" >> "$GITHUB_ENV"
           echo "Built mihomo v1.19.36: sha256=$ACTUAL_SHA256"
+      - name: Capture mihomo measurements as artifact (before TUN gate)
+        run: |
+          set -euo pipefail
+          echo "=== MIHOMO MEASUREMENTS ==="
+          mkdir -p /tmp/mihomo-measurements
+          gzip -c "$MIHOMO_BIN" > /tmp/mihomo-measurements/mihomo-linux-amd64-v1.19.36.gz
+          MIHOMO_SIZE=$(stat -c%s "$MIHOMO_BIN")
+          MIHOMO_SHA256=$(sha256sum "$MIHOMO_BIN" | awk '{print $1}')
+          echo "MIHOMO_STAT_BYTES=$MIHOMO_SIZE"
+          echo "MIHOMO_SHA256=$MIHOMO_SHA256"
+          echo "$MIHOMO_SIZE" > /tmp/mihomo-size.txt
+          echo "$MIHOMO_SHA256" > /tmp/mihomo-sha256.txt
+          echo "LITERAL_MIHOMO_BYTES=$MIHOMO_SIZE"
+          echo "LITERAL_MIHOMO_SHA256=$MIHOMO_SHA256"
+          stat -c%s "$MIHOMO_BIN" > /tmp/mihomo-measurements/mihomo-stat.txt
+          stat -c%s /tmp/mihomo-measurements/mihomo-linux-amd64-v1.19.36.gz > /tmp/mihomo-measurements/mihomo-gz-stat.txt
+          cp /tmp/mihomo-size.txt /tmp/mihomo-measurements/
+          cp /tmp/mihomo-sha256.txt /tmp/mihomo-measurements/
+          cp "$MIHOMO_BIN" /tmp/mihomo-measurements/mihomo
+          (
+            cd /tmp/mihomo-measurements
+            sha256sum mihomo mihomo-linux-amd64-v1.19.36.gz > SHA256SUMS
+          )
 
       - name: Upload mihomo measurements artifact
         uses: actions/upload-artifact@v4
@@ -144,11 +168,13 @@ jobs:
             -czf "$TOP/SOURCES/obsidian-${PRODUCT_VERSION}.tar.gz" .
           test -s "$TOP/SOURCES/obsidian-${PRODUCT_VERSION}.tar.gz"
           cp packaging/rpm/obsidian.spec "$TOP/SPECS/obsidian.spec"
-          cp /tmp/mihomo-pin/mihomo-linux-amd64-v1.19.36.gz "$TOP/SOURCES/"
+          gzip -c "$MIHOMO_BIN" > "$TOP/SOURCES/mihomo-linux-amd64-v1.19.36.gz"
           if [ -z "${NEW_MIHOMO_SHA256:-}" ] && [ -f /tmp/mihomo-sha256.env ]; then
             . /tmp/mihomo-sha256.env
           fi
-          rpmbuild --define "_topdir $TOP" --define "_mihomo_sha256 $NEW_MIHOMO_SHA256" -ba "$TOP/SPECS/obsidian.spec"
+          (
+            rpmbuild --define "_topdir $TOP" --define "_mihomo_sha256 $NEW_MIHOMO_SHA256" -ba "$TOP/SPECS/obsidian.spec"
+          )
           test -n "$(find "$TOP/RPMS" -name 'obsidian-*.rpm' -print -quit)"
           test -n "$(find "$TOP/SRPMS" -name 'obsidian-*.src.rpm' -print -quit)"
 
