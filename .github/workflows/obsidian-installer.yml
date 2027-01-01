@@ -53,7 +53,7 @@ jobs:
 
       - name: Install system dependencies
         run: |
-          sudo dnf install -y shellcheck systemd-analyze nftables iproute
+          sudo dnf install -y shellcheck systemd-analyze nftables iproute openssl-devel libbpf-devel elfutils-libelf-devel pkgconfig bpftool
           sudo systemctl start nftables 2>/dev/null || true
 
       # -------------------------------------------------------
