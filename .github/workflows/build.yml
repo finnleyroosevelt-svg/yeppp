@@ -75,7 +75,7 @@ jobs:
           rm -rf "$MIHOMO_BUILD"
           git clone --depth 1 --branch v1.19.36 https://github.com/MetaCubeX/mihomo.git "$MIHOMO_BUILD"
           cd "$MIHOMO_BUILD"
-          go build -trimpath -ldflags="-s -w" -tags '!with_gvisor' -o mihomo .
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -buildid=" -tags '!with_gvisor no_zerotier no_easytier no_naive no_tailscale' -o mihomo .
           ACTUAL_SHA256="$(
             cd "$MIHOMO_BUILD"
             sha256sum mihomo | awk '{print $1}'
