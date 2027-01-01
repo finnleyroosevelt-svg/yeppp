@@ -37,7 +37,7 @@ jobs:
           set -euo pipefail
           dnf install -y --setopt=install_weak_deps=False \
             cargo rustc nftables iproute procps-ng \
-            ShellCheck systemd-udev openssl-devel bpftool libbpf-devel kernel-headers
+            ShellCheck systemd-udev openssl-devel bpftool libbpf-devel kernel-headers clang
 
       - name: Build release binaries
         run: |
