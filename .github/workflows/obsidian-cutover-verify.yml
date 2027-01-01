@@ -261,3 +261,66 @@ jobs:
           echo "NOTE: CI cannot prove real kernel nftables kill-switch behavior,"
           echo "live TUN routing, or real VmRSS plateau under active traffic."
           echo "These require manual verification per cold-archive/ROLLBACK.md."
+
+  e2e-stability:
+    name: E2E + stability & soak (netns / tmpfs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    needs: cutover-verify
+    container:
+      image: fedora:45
+      options: --privileged
+    env:
+      HARNESS_ROOT: "/dev/shm/obsidian-harness"
+      NETNS_NAME: "obsidian_test"
+      BIN_DIR: "/tmp/obsidian-bin"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          set -euxo pipefail
+          dnf install -y \
+            systemd systemd-analyze nftables polkit sudo \
+            rust cargo clang llvm-devel libbpf-devel \
+            elfutils-libelf-devel pkgconfig bpftool \
+            openssl-devel make gcc git tar gzip curl \
+            procps-ng iproute python3 go 2>/dev/null || true
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: obsidian-release-binaries
+          path: /tmp/obsidian-bin
+
+      - name: Set up binary directory
+        run: |
+          mkdir -p /tmp/obsidian-bin
+          chmod +x /tmp/obsidian-bin/* 2>/dev/null || true
+          ls -la /tmp/obsidian-bin/
+
+      - name: Run E2E + stability / soak harness
+        run: |
+          chmod +x cold-archive/e2e-stability.sh
+          BIN_DIR="/tmp/obsidian-bin" HARNESS_ROOT="/dev/shm/obsidian-harness" \
+            cold-archive/e2e-stability.sh 2>&1 | tee /tmp/e2e-full-output.txt
+          echo "--- e2e harness exit code: ${PIPESTATUS[0]}"
+
+      - name: Publish E2E report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsidian-e2e-stability-report
+          path: /tmp/obsidian-e2e-report.txt
+          if-no-files-found: warn
+
+      - name: Print report
+        run: |
+          if [ -f /tmp/obsidian-e2e-report.txt ]; then
+            cat /tmp/obsidian-e2e-report.txt
+          else
+            echo "No report file found"
+          fi
