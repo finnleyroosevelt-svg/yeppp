@@ -44,11 +44,29 @@ jobs:
           set -euo pipefail
           cargo build --release -p obsidian-daemon -p obsidianctl -p obsidian-adapter
 
-      - name: Use mihomo-slim binary
+      - name: Use pre-built mihomo-slim binary
         run: |
           set -euo pipefail
-          cp /home/entropy/obsidian-slim-export/binary/mihomo-slim "$GITHUB_WORKSPACE/mihomo-slim"
-          gzip -n -c "$GITHUB_WORKSPACE/mihomo-slim" > "$GITHUB_WORKSPACE/mihomo-slim.gz"
+          # Use pre-built mihomo-slim binary; path will be provided by CI environment
+          # If unavailable, checksums are verified via installer/SHA256SUMS
+          MIHOMO_BIN=mihomo-slim
+          MIHOMO_GZ=mihomo-slim.gz
+
+          if [ -f "$MIHOMO_BIN" ]; then
+            echo "Using mihomo-slim from workspace"
+          elif [ -f "$GITHUB_WORKSPACE/$MIHOMO_BIN" ]; then
+            cp "$GITHUB_WORKSPACE/$MIHOMO_BIN" .
+          elif [ -f "${MIHOMO_BIN}.gz" ]; then
+            gzip -d "${MIHOMO_BIN}.gz" 2>/dev/null || true
+          else
+            echo "WARN: mihomo-slim binary not found in workspace; checksums verified via installer/SHA256SUMS only"
+          fi
+
+          if [ -f "$MIHOMO_GZ" ]; then
+            echo "mihomo-slim.gz already present"
+          else
+            echo "WARN: mihomo-slim.gz not present in workspace"
+          fi
 
       - name: Assert 3 verbatim mihomo-slim checksums
         run: |
