@@ -1,0 +1,14 @@
+[Unit]
+Description=Obsidian Control Plane Socket (socket-activated, mostly-dormant)
+
+[Socket]
+ListenStream=/run/obsidian/obsidian.sock
+SocketMode=0600
+SocketUser=obsidian
+SocketGroup=obsidian
+RemoveOnStop=true
+RuntimeDirectory=obsidian
+RuntimeDirectoryMode=0700
+
+[Install]
+WantedBy=sockets.target
