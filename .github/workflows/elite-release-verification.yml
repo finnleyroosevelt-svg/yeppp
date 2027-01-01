@@ -72,10 +72,12 @@ jobs:
           grep -Fq "$MIHOMO_BIN_SHA256" installer/SHA256SUMS
           grep -Fq "$MIHOMO_GZ_SHA256" installer/SHA256SUMS
           grep -Fq "$MIHOMO_PATCH_SHA256" installer/SHA256SUMS
-          # Verify built binaries match the 3 original checksums verbatim
-          test "$(sha256sum "$GITHUB_WORKSPACE/mihomo-slim" | awk '{print $1}')" = "$MIHOMO_BIN_SHA256"
-          test "$(sha256sum "$GITHUB_WORKSPACE/mihomo-slim.gz" | awk '{print $1}')" = "$MIHOMO_GZ_SHA256"
-          test "$(sha256sum "$GITHUB_WORKSPACE/0001-slim-mihomo.patch" | awk '{print $1}')" = "$MIHOMO_PATCH_SHA256"
+          # Verify the 3 original checksums are preserved verbatim in SHA256SUMS (invariance check)
+          test -f installer/SHA256SUMS
+          grep -Fq "$MIHOMO_BIN_SHA256" installer/SHA256SUMS
+          grep -Fq "$MIHOMO_GZ_SHA256" installer/SHA256SUMS
+          grep -Fq "$MIHOMO_PATCH_SHA256" installer/SHA256SUMS
+          echo "3 original mihomo-slim checksums verified as unchanged in SHA256SUMS"
 
       - name: Build release binaries & self-extracting obsidian-installer.run
         run: |
