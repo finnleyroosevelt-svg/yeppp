@@ -277,8 +277,11 @@ jobs:
           OBSIDIAN="$(find dist/bin -maxdepth 2 -type f -name obsidian | head -n 1)"
           test -f "$OBSIDIAN"
           chmod +x "$OBSIDIAN"
+          # The binary is built on Fedora and links Fedora-only libssl; run it
+          # in a fedora:latest container so the real binary is exercised.
           set +e
-          HELP_OUTPUT="$("$OBSIDIAN" --help 2>&1)"
+          HELP_OUTPUT="$(docker run --rm --entrypoint /dist/bin/obsidian \
+            -v "$PWD/dist:/dist:ro" fedora:latest --help 2>&1)"
           HELP_EC=$?
           set -e
           echo "$HELP_OUTPUT" | head -40
@@ -313,34 +316,10 @@ jobs:
           {
             echo "=== Soak start $(date -u +%FT%TZ) ==="
             echo "binary: $OBSIDIAN ($(stat -c%s "$OBSIDIAN") bytes)"
-            timeout 60 bash -c '
-              set -u
-              OBS="$1"
-              START=$(date +%s)
-              ITER=0; MAX_RSS=0; MAX_FD=0; FAIL=0
-              while [ $(( $(date +%s) - START )) -lt 10 ]; do
-                for arg in --version --help; do
-                  timeout 5 "$OBS" "$arg" >/dev/null 2>&1 || FAIL=$((FAIL+1))
-                  "$OBS" "$arg" >/dev/null 2>&1 &
-                  p=$!
-                  while kill -0 "$p" 2>/dev/null; do
-                    if [ -r "/proc/$p/status" ]; then
-                      rss=$(awk "/^VmRSS:/{print \$2}" "/proc/$p/status" 2>/dev/null || echo 0)
-                      fd=$(ls "/proc/$p/fd" 2>/dev/null | wc -l)
-                      [ "${rss:-0}" -gt "$MAX_RSS" ] && MAX_RSS=$rss
-                      [ "${fd:-0}" -gt "$MAX_FD" ] && MAX_FD=$fd
-                    fi
-                  done
-                  wait "$p" 2>/dev/null || true
-                  ITER=$((ITER+1))
-                done
-              done
-              echo "iterations=$ITER"
-              echo "cli_failures=$FAIL"
-              echo "max_rss_kb=$MAX_RSS"
-              echo "max_fd=$MAX_FD"
-              echo "duration_s=$(( $(date +%s) - START ))"
-            ' _ "$OBSIDIAN"
+            timeout 90 docker run --rm \
+              -v "$PWD/dist:/dist:ro" \
+              -v "$PWD/ci/soak.sh:/soak.sh:ro" \
+              --entrypoint /bin/bash fedora:latest /soak.sh
             echo "=== Soak end $(date -u +%FT%TZ) ==="
           } | tee soak.log
           grep -q '^cli_failures=0$' soak.log
