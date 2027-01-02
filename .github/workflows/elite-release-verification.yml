@@ -6,9 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: "Upload obsidian artifacts to yeppp Release"
+        description: "Publish/freeze existing artifacts to a Release (no rebuild)"
         type: boolean
         default: false
+      release_tag:
+        description: "Release tag for the frozen artifacts"
+        type: string
+        default: "obsidian-frozen"
 
 permissions:
   contents: write
@@ -20,6 +24,7 @@ env:
 
 jobs:
   pack-run:
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.publish_release != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     container:
@@ -188,6 +193,7 @@ jobs:
             dist/uninstall.sh
 
   verify-static:
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.publish_release != 'true'
     runs-on: ubuntu-latest
     needs: pack-run
     timeout-minutes: 30
@@ -406,7 +412,22 @@ jobs:
           nft delete table inet obsidian_test 2>/dev/null || true
           nft delete table inet obsidian 2>/dev/null || true
 
+      - name: Host verification summary (HOST_VERIFICATION_PENDING)
+        if: always()
+        run: |
+          {
+            echo "## HOST_VERIFICATION_PENDING"
+            echo ""
+            echo "These 4 Fedora-only checks are NOT verified in CI and still need a real Fedora host:"
+            echo ""
+            echo "1. live systemctl (obsidian.service, obsidian.socket, mihomo-slim.service)"
+            echo "2. nft table swaps and /dev/net/tun"
+            echo "3. SELinux R2 AVC check (enforcing mode, no denials)"
+            echo "4. mihomo-slim presence and routing"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   fedora-smoke:
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.publish_release != 'true'
     runs-on: ubuntu-latest
     needs: pack-run
     timeout-minutes: 30
@@ -497,3 +518,90 @@ jobs:
         run: |
           nft delete table inet obsidian_test 2>/dev/null || true
           nft delete table inet obsidian 2>/dev/null || true
+  publish-release:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Find latest green run (no rebuild)
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow elite-release-verification.yml --branch slim-mihomo --status success --limit 1 --json databaseId -q '.[0].databaseId')"
+          test -n "$RUN_ID"
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "PASS: using artifacts from green run $RUN_ID (no rebuild)"
+
+      - name: Download obsidian artifacts from green run
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ steps.find.outputs.run_id }}
+          github-token: ${{ github.token }}
+          pattern: obsidian-*
+          path: release/
+
+      - name: Verify frozen artifacts
+        run: |
+          set -euo pipefail
+          DIST=release/obsidian-artifacts-fedora
+          test -f "$DIST/SHA256SUMS"
+          cd "$DIST"
+          sha256sum -c SHA256SUMS
+          sha256sum -c obsidian.sha256
+          cd ../..
+          test -f release/obsidian-soak-log/soak.log
+          grep -q '^cli_failures=0$' release/obsidian-soak-log/soak.log
+          echo "PASS: frozen artifacts verified without rebuild"
+
+      - name: Publish/freeze release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          DIST=release/obsidian-artifacts-fedora
+          tar -czf release/obsidian-artifacts-fedora.tar.gz -C "$DIST" .
+          cp "$DIST/SHA256SUMS" release/SHA256SUMS
+          cp release/obsidian-soak-log/soak.log release/obsidian-soak.log
+          NOTES="$(mktemp)"
+          {
+            echo "Frozen Fedora-built obsidian artifacts, published from green run ${{ steps.find.outputs.run_id }} without rebuilding."
+            echo ""
+            echo "## HOST_VERIFICATION_PENDING"
+            echo ""
+            echo "These 4 Fedora-only checks are NOT verified in CI and still need a real Fedora host:"
+            echo ""
+            echo "1. live systemctl (obsidian.service, obsidian.socket, mihomo-slim.service)"
+            echo "2. nft table swaps and /dev/net/tun"
+            echo "3. SELinux R2 AVC check (enforcing mode, no denials)"
+            echo "4. mihomo-slim presence and routing"
+          } > "$NOTES"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target slim-mihomo --title "Obsidian frozen artifacts ($TAG)" --notes-file "$NOTES"
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            release/obsidian-artifacts-fedora.tar.gz \
+            release/SHA256SUMS \
+            release/obsidian-soak.log
+          echo "PASS: release $TAG published (obsidian-artifacts-fedora.tar.gz, SHA256SUMS, obsidian-soak.log)"
+
+      - name: Host verification summary (HOST_VERIFICATION_PENDING)
+        if: always()
+        run: |
+          {
+            echo "## HOST_VERIFICATION_PENDING"
+            echo ""
+            echo "These 4 Fedora-only checks are NOT verified in CI and still need a real Fedora host:"
+            echo ""
+            echo "1. live systemctl (obsidian.service, obsidian.socket, mihomo-slim.service)"
+            echo "2. nft table swaps and /dev/net/tun"
+            echo "3. SELinux R2 AVC check (enforcing mode, no denials)"
+            echo "4. mihomo-slim presence and routing"
+          } >> "$GITHUB_STEP_SUMMARY"
