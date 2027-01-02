@@ -280,8 +280,9 @@ jobs:
           # The binary is built on Fedora and links Fedora-only libssl; run it
           # in a fedora:latest container so the real binary is exercised.
           set +e
-          HELP_OUTPUT="$(docker run --rm --entrypoint /dist/bin/obsidian \
-            -v "$PWD/dist:/dist:ro" fedora:latest --help 2>&1)"
+          HELP_OUTPUT="$(timeout 180 docker run --rm \
+            -v "$PWD/dist:/dist:ro" --entrypoint /bin/bash fedora:latest -c \
+            'dnf install -y --setopt=install_weak_deps=False -q libbpf >/dev/null 2>&1 && exec /dist/bin/obsidian --help' 2>&1)"
           HELP_EC=$?
           set -e
           echo "$HELP_OUTPUT" | head -40
@@ -316,10 +317,11 @@ jobs:
           {
             echo "=== Soak start $(date -u +%FT%TZ) ==="
             echo "binary: $OBSIDIAN ($(stat -c%s "$OBSIDIAN") bytes)"
-            timeout 90 docker run --rm \
+            timeout 180 docker run --rm \
               -v "$PWD/dist:/dist:ro" \
               -v "$PWD/ci/soak.sh:/soak.sh:ro" \
-              --entrypoint /bin/bash fedora:latest /soak.sh
+              --entrypoint /bin/bash fedora:latest -c \
+              'dnf install -y --setopt=install_weak_deps=False -q libbpf >/dev/null 2>&1 && bash /soak.sh'
             echo "=== Soak end $(date -u +%FT%TZ) ==="
           } | tee soak.log
           grep -q '^cli_failures=0$' soak.log
