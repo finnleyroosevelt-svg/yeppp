@@ -13,6 +13,12 @@ rmf() {
   fi
 }
 
+# --- stop and disable services BEFORE deleting unit files ------------------
+if [ -z "$DESTDIR" ] && command -v systemctl >/dev/null 2>&1; then
+  systemctl disable --now obsidian.service obsidian.socket mihomo-slim.service 2>/dev/null \
+    || warn "systemctl disable --now failed (live systemd may be unavailable)"
+fi
+
 # --- single obsidian binary ------------------------------------------------
 rmf "$PREFIX/bin/obsidian"
 
@@ -22,6 +28,13 @@ for n in obsidiand obsidianctl obsidian-adapter; do
   [ -L "$p" ] && [ "$(readlink "$p")" = "obsidian" ] && rm -f "$p"
 done
 
+# --- mihomo-slim and shared assets -----------------------------------------
+rmf "/usr/libexec/obsidian/mihomo"
+rmf "/usr/share/polkit-1/actions/org.obsidian.firewall.policy"
+rmf "/usr/lib/tmpfiles.d/obsidian.conf"
+rmf "/usr/lib/sysusers.d/obsidian.conf"
+rmf "/usr/share/obsidian/mihomo/NOTICE"
+
 # --- systemd units ---------------------------------------------------------
 for u in obsidian.service obsidian.socket mihomo-slim.service; do
   rmf "/usr/lib/systemd/system/$u"
@@ -29,16 +42,25 @@ done
 rm -rf "$DESTDIR/usr/lib/systemd/system/mihomo-slim.service.d" \
        "$DESTDIR/usr/lib/systemd/system/obsidian.service.d" 2>/dev/null || true
 rmf "/etc/obsidian/obsidian-default.nft"
-rmf "/usr/libexec/obsidian/mihomo"
+rmf "/etc/obsidian/obsidian.toml"
+rmf "/etc/obsidian/slim-host-doh.yaml"
 
 # --- only touch the live system when not staging ---------------------------
 if [ -z "$DESTDIR" ]; then
   if command -v systemctl >/dev/null 2>&1; then
-    systemctl disable --now obsidian.service obsidian.socket 2>/dev/null || true
     systemctl daemon-reload || true
+  fi
+  if command -v nft >/dev/null 2>&1 && nft list table inet obsidian >/dev/null 2>&1; then
+    nft delete table inet obsidian || warn "failed to delete nft table inet obsidian"
   fi
   if [ "$PURGE_DATA" = 1 ]; then
     rm -rf /run/obsidian /var/lib/obsidian
   fi
-  rm -rf /usr/libexec/obsidian /etc/obsidian
+  rm -rf /usr/libexec/obsidian /etc/obsidian /usr/share/obsidian
+else
+  rmdir "$DESTDIR/usr/libexec/obsidian" 2>/dev/null || true
+  rmdir "$DESTDIR/etc/obsidian" 2>/dev/null || true
+  rmdir "$DESTDIR/usr/share/obsidian/mihomo" 2>/dev/null || true
+  rmdir "$DESTDIR/usr/share/obsidian" 2>/dev/null || true
 fi
+log "uninstall complete"

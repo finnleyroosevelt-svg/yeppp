@@ -9,6 +9,12 @@ PREFIX="${PREFIX:-/usr}"
 DRY_RUN="${DRY_RUN:-0}"
 ENABLE_SERVICES="${ENABLE_SERVICES:-1}"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$PWD"
+if [ ! -d "$ROOT/packaging" ] && [ -d "$SCRIPT_DIR/../packaging" ]; then
+  ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+fi
+
 log()  { printf '[install] %s\n' "$*"; }
 warn() { printf '[install] WARN: %s\n' "$*" >&2; }
 run()  { if [ "$DRY_RUN" = 1 ]; then printf '+ %s\n' "$*"; else "$@"; fi; }
@@ -19,27 +25,29 @@ put()  { # put <src> <abs-dest> <mode>
 
 # --- locate the single obsidian binary --------------------------------------
 BIN="${OBSIDIAN_BIN:-}"
-for c in "$PWD/target/release/obsidian" "$PWD/target/debug/obsidian" "$(command -v obsidian 2>/dev/null || true)"; do
+for c in "$ROOT/target/release/obsidian" "$ROOT/target/debug/obsidian" "$ROOT/dist/bin/obsidian" "$(command -v obsidian 2>/dev/null || true)"; do
   [ -n "$BIN" ] && break
   [ -n "$c" ] && [ -x "$c" ] && BIN="$c"
 done
 [ -n "$BIN" ] || { printf '[install] ERROR: obsidian binary not found (set OBSIDIAN_BIN)\n' >&2; exit 1; }
 
-run install -Dm0755 "$BIN" "$PREFIX/bin/obsidian"
-log "installed $PREFIX/bin/obsidian"
+run install -Dm0755 "$BIN" "$DESTDIR$PREFIX/bin/obsidian"
+log "installed $DESTDIR$PREFIX/bin/obsidian"
 
-# --- legacy name compatibility (symlinks; skipped on request) --------------
-if [ "${CREATE_COMPAT_SYMLINKS:-1}" = 1 ]; then
-  for n in obsidiand obsidianctl obsidian-adapter; do
-    run ln -sfn obsidian "$DESTDIR$PREFIX/bin/$n"
-  done
+# --- mihomo-slim (pruned Mihomo) into /usr/libexec/obsidian/mihomo ----------
+MIHOMO_SRC=""
+for c in "${MIHOMO_BIN:-}" "$ROOT/dist/bin/mihomo-slim" "$ROOT/packaging/mihomo/mihomo" "$SCRIPT_DIR/mihomo-slim"; do
+  [ -n "$c" ] && [ -f "$c" ] && MIHOMO_SRC="$c" && break
+done
+if [ -n "$MIHOMO_SRC" ]; then
+  run install -Dm0755 "$MIHOMO_SRC" "$DESTDIR/usr/libexec/obsidian/mihomo"
+  log "installed $DESTDIR/usr/libexec/obsidian/mihomo"
+else
+  warn "mihomo-slim binary not found; $DESTDIR/usr/libexec/obsidian/mihomo not installed"
 fi
-# NOTE: symlinks require argv[0] dispatch in the binary. If the binary only
-# dispatches on subcommands, emit wrapper scripts instead:
-#   ln -sfn obsidian ... and write exec "$PREFIX/bin/obsidian" <subcommand>
 
 # --- systemd units (repo-relative, never "installer/"-prefixed) ------------
-UNIT_SRC="$PWD/packaging/systemd"
+UNIT_SRC="$ROOT/packaging/systemd"
 UNIT_DST="/usr/lib/systemd/system"
 put "$UNIT_SRC/obsidian.service"             "$UNIT_DST/obsidian.service"             0644
 put "$UNIT_SRC/obsidian.socket"              "$UNIT_DST/obsidian.socket"              0644
@@ -53,18 +61,25 @@ for d in "$UNIT_SRC"/*.service.d; do
 done
 
 # --- config, data, optional assets -----------------------------------------
-put "$PWD/installer/obsidian-default.nft"     "/etc/obsidian/obsidian-default.nft"     0644
-put "$PWD/packaging/obsidian/obsidian.toml"   "/etc/obsidian/obsidian.toml"            0640
-put "$PWD/packaging/mihomo/mihomo"            "/usr/libexec/obsidian/mihomo"           0755
-put "$PWD/packaging/mihomo/NOTICE"            "/usr/share/obsidian/mihomo/NOTICE"      0644
-put "$PWD/packaging/tmpfiles.d/obsidian.conf" "/usr/lib/tmpfiles.d/obsidian.conf"    0644
-put "$PWD/packaging/polkit/org.obsidian.firewall.policy" \
+put "$ROOT/installer/obsidian-default.nft"            "/etc/obsidian/obsidian-default.nft"  0644
+put "$ROOT/packaging/config/obsidian.toml.example"    "/etc/obsidian/obsidian.toml"         0640
+put "$ROOT/packaging/config/slim-host-doh.yaml"       "/etc/obsidian/slim-host-doh.yaml"    0640
+put "$ROOT/packaging/mihomo/NOTICE"                   "/usr/share/obsidian/mihomo/NOTICE"   0644
+put "$ROOT/packaging/tmpfiles/obsidian.conf"          "/usr/lib/tmpfiles.d/obsidian.conf"   0644
+put "$ROOT/packaging/sysusers.d/obsidian.conf"        "/usr/lib/sysusers.d/obsidian.conf"   0644
+put "$ROOT/packaging/polkit/org.obsidian.firewall.policy" \
     "/usr/share/polkit-1/actions/org.obsidian.firewall.policy" 0644
 
 # --- only touch the live system when not staging ---------------------------
-if [ -z "$DESTDIR" ] && [ "$ENABLE_SERVICES" = 1 ] && command -v systemctl >/dev/null 2>&1; then
-  run systemctl daemon-reload
-  run systemctl enable --now obsidian.socket obsidian.service
+if [ -z "$DESTDIR" ] && [ "$ENABLE_SERVICES" = 1 ]; then
+  if command -v systemd-sysusers >/dev/null 2>&1 && [ -f /usr/lib/sysusers.d/obsidian.conf ]; then
+    run systemd-sysusers /usr/lib/sysusers.d/obsidian.conf || warn "systemd-sysusers failed"
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    run systemctl daemon-reload || warn "systemctl daemon-reload failed"
+    run systemctl enable --now obsidian.socket obsidian.service mihomo-slim.service \
+      || warn "systemctl enable failed (live systemd may be unavailable)"
+  fi
 else
-  log "staged under DESTDIR='${DESTDIR}' — no systemctl/daemon-reload performed"
+  log "staged under DESTDIR='$DESTDIR' — no systemctl/daemon-reload performed"
 fi

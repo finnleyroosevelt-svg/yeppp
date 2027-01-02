@@ -8,7 +8,7 @@ SocketUser=obsidian
 SocketGroup=obsidian
 RemoveOnStop=true
 RuntimeDirectory=obsidian
-RuntimeDirectoryMode=0700
+RuntimeDirectoryMode=0750
 
 [Install]
 WantedBy=sockets.target

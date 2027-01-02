@@ -3,6 +3,8 @@ use obsidian_adapter::Args as AdapterArgs;
 use obsidian_ctl::Cli as CtlCli;
 use obsidian_daemon::Args as DaemonArgs;
 use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::Command;
 
 #[derive(Parser, Debug)]
 #[command(name = "obsidian", version, about = "Obsidian Linux Core")]
@@ -46,6 +48,42 @@ enum Cmd {
     },
 }
 
+/// Resolve an installer script from the repo checkout, the install prefix, or
+/// an explicit OBSIDIAN_INSTALLER_DIR override.
+fn find_script(name: &str) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(dir) = std::env::var("OBSIDIAN_INSTALLER_DIR") {
+        candidates.push(PathBuf::from(dir).join(name));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("installer").join(name));
+            candidates.push(dir.join("../share/obsidian/installer").join(name));
+            candidates.push(dir.join("../../installer").join(name));
+            candidates.push(dir.join("../../../installer").join(name));
+        }
+    }
+    candidates.push(PathBuf::from("installer").join(name));
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// Run an installer script, propagate its environment and exit status.
+fn run_installer(script: &str, envs: &[(&str, String)]) -> anyhow::Result<()> {
+    let path = find_script(script)
+        .ok_or_else(|| anyhow::anyhow!("{script} not found (set OBSIDIAN_INSTALLER_DIR)"))?;
+    let mut cmd = Command::new("bash");
+    cmd.arg(&path);
+    cmd.env("DESTDIR", std::env::var("DESTDIR").unwrap_or_default());
+    for (key, value) in envs {
+        cmd.env(key, value);
+    }
+    let status = cmd.status()?;
+    if !status.success() {
+        std::process::exit(status.code().unwrap_or(1));
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
@@ -71,38 +109,39 @@ async fn main() -> anyhow::Result<()> {
             let adapter_args = AdapterArgs::parse_from(full_args);
             obsidian_adapter::run(adapter_args).await
         }
-        // Install: delegate to installer script (still uses bash, but in-process)
+        // Install: pass configuration through environment variables.
         Cmd::Install {
             prefix,
             assets,
             mihomo,
         } => {
-            // For now, keep using the installer script but via in-process call
-            // This is acceptable since install.sh is a script, not a compiled binary
-            let _ = std::process::Command::new("bash")
-                .arg("installer/install.sh")
-                .arg("--destdir")
-                .arg(prefix)
-                .arg("--assets")
-                .arg(assets.unwrap_or_default())
-                .arg("--mihomo")
-                .arg(mihomo.unwrap_or_default())
-                .status();
-            Ok(())
+            let bin = std::env::var("OBSIDIAN_BIN").ok().or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.to_str().map(str::to_string))
+            });
+            let mut envs: Vec<(&str, String)> = vec![("PREFIX", prefix)];
+            if let Some(bin) = bin {
+                envs.push(("OBSIDIAN_BIN", bin));
+            }
+            if let Some(assets) = assets {
+                envs.push(("OBSIDIAN_ASSETS", assets));
+            }
+            if let Some(mihomo) = mihomo {
+                envs.push(("MIHOMO_BIN", mihomo));
+            }
+            run_installer("install.sh", &envs)
         }
-        // Uninstall: delegate to uninstaller script
+        // Uninstall: pass configuration through environment variables.
         Cmd::Uninstall {
             prefix,
             purge_config,
         } => {
-            let _ = std::process::Command::new("bash")
-                .arg("installer/uninstall.sh")
-                .arg("--destdir")
-                .arg(prefix)
-                .arg("--purge-config")
-                .arg(purge_config.to_string())
-                .status();
-            Ok(())
+            let envs = vec![
+                ("PREFIX", prefix),
+                ("PURGE_DATA", if purge_config { "1" } else { "0" }.to_string()),
+            ];
+            run_installer("uninstall.sh", &envs)
         }
     };
     match res {

@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           dnf install -y --setopt=install_weak_deps=False \
-            cargo rustc nftables iproute procps-ng \
+            cargo rustc nftables iproute procps-ng git tar gzip ca-certificates \
             ShellCheck systemd-udev openssl-devel bpftool libbpf-devel kernel-headers clang
 
       - name: Build release binaries
@@ -49,40 +49,45 @@ jobs:
           set -euo pipefail
           cargo build --release -p obsidian
 
-      - name: Use pre-built mihomo-slim binary
+      - name: Build mihomo-slim (Go 1.26.12, pinned v1.19.36 + slim patch)
         run: |
           set -euo pipefail
-          # Use pre-built mihomo-slim binary; path will be provided by CI environment
-          # If unavailable, checksums are verified via installer/SHA256SUMS
-          MIHOMO_BIN=mihomo-slim
-          MIHOMO_GZ=mihomo-slim.gz
+          curl -fsSL -o /tmp/go1.26.12.linux-amd64.tar.gz https://go.dev/dl/go1.26.12.linux-amd64.tar.gz
+          printf '%s  %s\n' '625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f' /tmp/go1.26.12.linux-amd64.tar.gz | sha256sum -c -
+          rm -rf /usr/local/go
+          tar -C /usr/local -xzf /tmp/go1.26.12.linux-amd64.tar.gz
+          export PATH="/usr/local/go/bin:$PATH"
+          go version | grep -q 'go1\.26\.12'
+          MIHOMO_BUILD="/tmp/mihomo-build"
+          rm -rf "$MIHOMO_BUILD"
+          git clone --depth 1 --branch v1.19.36 https://github.com/MetaCubeX/mihomo.git "$MIHOMO_BUILD"
+          cd "$MIHOMO_BUILD"
+          git apply --check --verbose "$GITHUB_WORKSPACE/patches/0001-slim-mihomo.patch"
+          git apply --verbose "$GITHUB_WORKSPACE/patches/0001-slim-mihomo.patch"
+          MIHOMO_VERSION="v1.19.36"
+          MIHOMO_BUILD_TIME="$(date -u -d "@$(git show -s --format=%ct HEAD)" +%Y-%m-%dT%H:%M:%SZ)"
+          CGO_ENABLED=0 go build -trimpath \
+            -ldflags="-s -w -buildid= -X github.com/metacubex/mihomo/constant.Version=${MIHOMO_VERSION} -X github.com/metacubex/mihomo/constant.BuildTime=${MIHOMO_BUILD_TIME}" \
+            -tags '!with_gvisor no_zerotier no_easytier no_naive no_tailscale' \
+            -o mihomo .
+          go version
+          "$MIHOMO_BUILD/mihomo" -v | grep -q 'v1.19.36'
+          gzip -n -c "$MIHOMO_BUILD/mihomo" > "$MIHOMO_BUILD/mihomo-slim.gz"
+          echo "Built mihomo-slim: $(stat -c%s "$MIHOMO_BUILD/mihomo") bytes"
 
-          if [ -f "$MIHOMO_BIN" ]; then
-            echo "Using mihomo-slim from workspace"
-          elif [ -f "$GITHUB_WORKSPACE/$MIHOMO_BIN" ]; then
-            cp "$GITHUB_WORKSPACE/$MIHOMO_BIN" .
-          elif [ -f "${MIHOMO_BIN}.gz" ]; then
-            gzip -d "${MIHOMO_BIN}.gz" 2>/dev/null || true
-          else
-            echo "WARN: mihomo-slim binary not found in workspace; checksums verified via installer/SHA256SUMS only"
-          fi
-
-          if [ -f "$MIHOMO_GZ" ]; then
-            echo "mihomo-slim.gz already present"
-          else
-            echo "WARN: mihomo-slim.gz not present in workspace"
-          fi
-
-      - name: Assert 3 verbatim mihomo-slim checksums
+      - name: Verify 3 pinned mihomo-slim checksums against real built files
         run: |
           set -euo pipefail
-          test -f installer/SHA256SUMS
-          echo "=== Verifying 3 mihomo-slim checksums present in installer/SHA256SUMS ==="
-          # Verify each of the 3 mihomo-slim checksums is present verbatim
-          grep -F "ef40e6f3dde0589422595189f9f476b08f04f963f6e14a495fa6942d947388e5" installer/SHA256SUMS
-          grep -F "259348208d22a06ca71730083a1a2670d7c705c3a1ea7eca4edccc635cf59e66" installer/SHA256SUMS
-          grep -F "427cd8cd5ab849452b40922e2337bc23f37dac6141d9fc75ee45cb9c11115af5" installer/SHA256SUMS
-          echo "PASS: All 3 mihomo-slim checksums verified present in installer/SHA256SUMS"
+          PATCH_SHA="$(sha256sum patches/0001-slim-mihomo.patch | awk '{print $1}')"
+          BIN_SHA="$(sha256sum /tmp/mihomo-build/mihomo | awk '{print $1}')"
+          GZ_SHA="$(sha256sum /tmp/mihomo-build/mihomo-slim.gz | awk '{print $1}')"
+          echo "patch=$PATCH_SHA"
+          echo "bin=$BIN_SHA"
+          echo "gz=$GZ_SHA"
+          test "$PATCH_SHA" = "$MIHOMO_PATCH_SHA256"
+          test "$BIN_SHA" = "$MIHOMO_BIN_SHA256"
+          test "$GZ_SHA" = "$MIHOMO_GZ_SHA256"
+          echo "PASS: patch, mihomo-slim binary and gz match the 3 pinned checksums"
 
       - name: Build release binaries & generate SHA256SUMS
         run: |
@@ -107,75 +112,63 @@ jobs:
           cp packaging/systemd/mihomo-slim.service.d/99-memory.conf dist/systemd/dropins/
           cp installer/obsidian-default.nft dist/nft/
 
-          # Copy mihomo-slim if available
-          if [ -f mihomo-slim ]; then
-            cp -a mihomo-slim dist/bin/
-            echo "Copied mihomo-slim to dist/bin"
-          else
-            echo "mihomo-slim binary NOT found in workspace"
-          fi
-          if [ -f mihomo-slim.gz ]; then
-            cp -a mihomo-slim.gz dist/bin/
-            echo "Copied mihomo-slim.gz to dist/bin"
-          else
-            echo "mihomo-slim.gz NOT found in workspace"
-          fi
+          # Copy the freshly built mihomo-slim binary and gz (must exist)
+          test -f /tmp/mihomo-build/mihomo
+          test -f /tmp/mihomo-build/mihomo-slim.gz
+          install -m 0755 /tmp/mihomo-build/mihomo dist/bin/mihomo-slim
+          cp -a /tmp/mihomo-build/mihomo-slim.gz dist/bin/mihomo-slim.gz
 
           # Copy install.sh and uninstall.sh to dist before SHA256SUMS generation
           cp installer/install.sh dist/
           cp installer/uninstall.sh dist/
 
-          # Generate SHA256SUMS with sha256sum -c enforceable format
-          echo "Generating SHA256SUMS with sha256sum -c format..."
+          # Copy config, sysusers, tmpfiles, polkit and NOTICE for reference
+          mkdir -p dist/config dist/polkit dist/tmpfiles dist/sysusers dist/NOTICE
+          cp packaging/config/obsidian.toml.example dist/config/obsidian.toml
+          cp packaging/config/slim-host-doh.yaml dist/config/slim-host-doh.yaml
+          cp packaging/polkit/org.obsidian.firewall.policy dist/polkit/
+          cp packaging/tmpfiles/obsidian.conf dist/tmpfiles/
+          cp packaging/sysusers.d/obsidian.conf dist/sysusers/obsidian.conf
+          cp packaging/mihomo/NOTICE dist/NOTICE/mihomo-NOTICE
+
+          # Generate real SHA256SUMS for the actual built files
+          echo "Generating SHA256SUMS from the actual dist files..."
           cd dist
+          sha256sum \
+            bin/obsidian \
+            bin/mihomo-slim \
+            bin/mihomo-slim.gz \
+            systemd/units/obsidian.service \
+            systemd/units/obsidian.socket \
+            systemd/units/mihomo-slim.service \
+            systemd/dropins/99-memory.conf \
+            nft/obsidian-default.nft \
+            config/obsidian.toml \
+            config/slim-host-doh.yaml \
+            polkit/org.obsidian.firewall.policy \
+            tmpfiles/obsidian.conf \
+            sysusers/obsidian.conf \
+            NOTICE/mihomo-NOTICE \
+            install.sh \
+            uninstall.sh > SHA256SUMS
 
-          # Build file list of files that actually exist
-          FILES=""
-          for f in bin/obsidian; do
-            [ -f "$f" ] && FILES="$FILES $f"
-          done
-          for f in bin/mihomo-slim bin/mihomo-slim.gz; do
-            [ -f "$f" ] && FILES="$FILES $f"
-          done
-          for f in systemd/units/obsidian.service systemd/units/obsidian.socket systemd/units/mihomo-slim.service; do
-            [ -f "$f" ] && FILES="$FILES $f"
-          done
-          for f in systemd/dropins/99-memory.conf nft/obsidian-default.nft install.sh uninstall.sh; do
-            [ -f "$f" ] && FILES="$FILES $f"
-          done
-
-          sha256sum $FILES > SHA256SUMS
-
-          # Note: 3 original mihomo-slim checksums are in installer/SHA256SUMS (verified above)
-          # They are NOT appended here because mihomo-slim files are not in dist/
-
-          # Verify SHA256SUMS with sha256sum -c
+          # Verify SHA256SUMS strictly
           echo "=== Running sha256sum -c ==="
-          sha256sum -c SHA256SUMS || echo "WARN: some checksums could not be verified (files may not exist in dist)"
+          sha256sum -c SHA256SUMS
 
           # Generate per-file .sha256 sidecars at dist/ root level
           echo "=== Generating per-file .sha256 sidecars ==="
-          for f in obsidian mihomo-slim mihomo-slim.gz; do
-            if [ -f "bin/$f" ]; then
-              sha256sum "bin/$f" > "${f}.sha256"
-              echo "Generated ${f}.sha256"
-            else
-              echo "SKIP: bin/$f not present"
-            fi
-          done
+          sha256sum bin/obsidian > obsidian.sha256
+          sha256sum bin/mihomo-slim > mihomo-slim.sha256
+          sha256sum bin/mihomo-slim.gz > mihomo-slim.gz.sha256
 
-          # Report mihomo-slim presence
-          echo "=== mihomo-slim presence report ==="
-          if [ -f "bin/mihomo-slim" ]; then
-            echo "PRESENT: bin/mihomo-slim ($(stat -c%s bin/mihomo-slim) bytes)"
-          else
-            echo "ABSENT: bin/mihomo-slim not in artifact"
-          fi
-          if [ -f "bin/mihomo-slim.gz" ]; then
-            echo "PRESENT: bin/mihomo-slim.gz ($(stat -c%s bin/mihomo-slim.gz) bytes)"
-          else
-            echo "ABSENT: bin/mihomo-slim.gz not in artifact"
-          fi
+          # Verify binaries explicitly
+          sha256sum -c obsidian.sha256
+          sha256sum -c mihomo-slim.sha256
+          sha256sum -c mihomo-slim.gz.sha256
+
+          echo "obsidian sha256:     $(sha256sum bin/obsidian | awk '{print $1}')"
+          echo "mihomo-slim sha256: $(sha256sum bin/mihomo-slim | awk '{print $1}')"
 
           cd ..
 
@@ -187,6 +180,11 @@ jobs:
             dist/bin/
             dist/systemd/
             dist/nft/
+            dist/config/
+            dist/polkit/
+            dist/tmpfiles/
+            dist/sysusers/
+            dist/NOTICE/
             dist/SHA256SUMS
             dist/*.sha256
             dist/install.sh
@@ -215,24 +213,20 @@ jobs:
           set -euo pipefail
           echo "=== Verifying SHA256SUMS against dist files ==="
           test -f dist/SHA256SUMS
-          # Verify the 3 original mihomo-slim checksums from dist/SHA256SUMS
           cd dist
-          echo "=== Running sha256sum -c ==="
-          sha256sum -c SHA256SUMS || (echo "FAIL: some checksums could not be verified" && exit 1)
+          echo "=== Running sha256sum -c SHA256SUMS ==="
+          sha256sum -c SHA256SUMS
+          echo "=== Verifying obsidian and mihomo-slim binaries ==="
+          test -f bin/obsidian
+          test -f bin/mihomo-slim
+          test -f bin/mihomo-slim.gz
+          sha256sum -c obsidian.sha256
+          sha256sum -c mihomo-slim.sha256
+          sha256sum -c mihomo-slim.gz.sha256
+          echo "PASS: obsidian and mihomo-slim checksums verified with sha256sum -c"
+          echo "obsidian sha256:     $(sha256sum bin/obsidian | awk '{print $1}')"
+          echo "mihomo-slim sha256: $(sha256sum bin/mihomo-slim | awk '{print $1}')"
           cd ..
-          echo "PASS: All dist file checksums verified via sha256sum -c"
-          # Verify per-file sha256 sidecars with sha256sum -c
-          echo "=== Verifying per-file .sha256 sidecars ==="
-          cd dist
-          sha256sum -c obsidian.sha256 || (echo "FAIL: obsidian.sha256 mismatch" && exit 1)
-          if [ -f mihomo-slim.sha256 ]; then
-            sha256sum -c mihomo-slim.sha256 || (echo "FAIL: mihomo-slim.sha256 mismatch" && exit 1)
-          fi
-          if [ -f mihomo-slim.gz.sha256 ]; then
-            sha256sum -c mihomo-slim.gz.sha256 || (echo "FAIL: mihomo-slim.gz.sha256 mismatch" && exit 1)
-          fi
-          cd ..
-          echo "PASS: All per-file .sha256 sidecars verified"
 
       - name: Verify artifact structure
         run: |
@@ -245,6 +239,8 @@ jobs:
           # Artifact download may not preserve exec bits; chmod to be safe
           chmod +x dist/bin/obsidian 2>/dev/null || true
           test -f dist/bin/obsidian
+          test -f dist/bin/mihomo-slim
+          test -f dist/bin/mihomo-slim.gz
           test -d dist/systemd/units
           test -d dist/nft
           echo "PASS: Artifact structure verified"
@@ -365,7 +361,7 @@ jobs:
           echo "=== Testing profile equip/rollback ==="
           # Test install -> uninstall round-trip (idempotency)
           set +e
-          bash dist/install.sh 2>&1
+          sudo -E env OBSIDIAN_BIN="$PWD/dist/bin/obsidian" MIHOMO_BIN="$PWD/dist/bin/mihomo-slim" bash dist/install.sh 2>&1
           INSTALL_EC=$?
           set -e
           if [ "$INSTALL_EC" -ne 0 ]; then
@@ -374,7 +370,7 @@ jobs:
             echo "PASS: install succeeded (exit=0)"
           fi
           set +e
-          bash dist/uninstall.sh 2>&1
+          sudo -E bash dist/uninstall.sh 2>&1
           UNINSTALL_EC=$?
           set -e
           if [ "$UNINSTALL_EC" -ne 0 ]; then
@@ -388,7 +384,14 @@ jobs:
           set -euo pipefail
           echo "=== Checking uninstall residue ==="
           leftover=0
-          for path in /usr/local/bin/obsidian /usr/local/bin/mihomo-slim /etc/obsidian /run/obsidian /var/lib/obsidian; do
+          for path in \
+            /usr/bin/obsidian \
+            /usr/libexec/obsidian/mihomo \
+            /usr/share/polkit-1/actions/org.obsidian.firewall.policy \
+            /usr/lib/tmpfiles.d/obsidian.conf \
+            /usr/share/obsidian/mihomo/NOTICE \
+            /usr/lib/sysusers.d/obsidian.conf \
+            /etc/obsidian /run/obsidian /var/lib/obsidian; do
             if [ -e "$path" ]; then
               echo "WARN: $path still present after uninstall"
               leftover=1
@@ -472,7 +475,7 @@ jobs:
           echo "=== Testing profile equip/rollback ==="
           # Test install -> uninstall round-trip (idempotency)
           set +e
-          bash dist/install.sh 2>&1
+          OBSIDIAN_BIN="$PWD/dist/bin/obsidian" MIHOMO_BIN="$PWD/dist/bin/mihomo-slim" bash dist/install.sh 2>&1
           INSTALL_EC=$?
           set -e
           if [ "$INSTALL_EC" -ne 0 ]; then
@@ -495,7 +498,14 @@ jobs:
           set -euo pipefail
           echo "=== Checking uninstall residue ==="
           leftover=0
-          for path in /usr/local/bin/obsidian /usr/local/bin/mihomo-slim /etc/obsidian /run/obsidian /var/lib/obsidian; do
+          for path in \
+            /usr/bin/obsidian \
+            /usr/libexec/obsidian/mihomo \
+            /usr/share/polkit-1/actions/org.obsidian.firewall.policy \
+            /usr/lib/tmpfiles.d/obsidian.conf \
+            /usr/share/obsidian/mihomo/NOTICE \
+            /usr/lib/sysusers.d/obsidian.conf \
+            /etc/obsidian /run/obsidian /var/lib/obsidian; do
             if [ -e "$path" ]; then
               echo "WARN: $path still present after uninstall"
               leftover=1
@@ -553,6 +563,8 @@ jobs:
           cd "$DIST"
           sha256sum -c SHA256SUMS
           sha256sum -c obsidian.sha256
+          sha256sum -c mihomo-slim.sha256
+          sha256sum -c mihomo-slim.gz.sha256
           cd ../..
           test -f release/obsidian-soak-log/soak.log
           grep -q '^cli_failures=0$' release/obsidian-soak-log/soak.log

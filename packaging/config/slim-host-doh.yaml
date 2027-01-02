@@ -1,0 +1,20 @@
+# Minimal default config for the mihomo-slim resident data plane.
+# Passthrough default: local mixed proxy on loopback, no proxy rules.
+mixed-port: 7890
+allow-lan: false
+bind-address: 127.0.0.1
+mode: rule
+log-level: info
+ipv6: true
+
+dns:
+  enable: true
+  listen: 127.0.0.1:1053
+  ipv6: true
+  enhanced-mode: redir-host
+  nameserver:
+    - 1.1.1.1
+    - 8.8.8.8
+
+rules:
+  - MATCH,DIRECT
