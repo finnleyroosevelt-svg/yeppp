@@ -10,10 +10,11 @@ while [ $(( $(date +%s) - START )) -lt 10 ]; do
     timeout 5 "$OBS" "$arg" >/dev/null 2>&1 || FAIL=$((FAIL+1))
     "$OBS" "$arg" >/dev/null 2>&1 &
     p=$!
-    while kill -0 "$p" 2>/dev/null; do
+    while [ -d "/proc/$p" ]; do
       if [ -r "/proc/$p/status" ]; then
         rss=$(awk '/^VmRSS:/{print $2}' "/proc/$p/status" 2>/dev/null || echo 0)
-        fd=$(ls "/proc/$p/fd" 2>/dev/null | wc -l)
+        fds=(/proc/$p/fd/*)
+        fd=${#fds[@]}
         [ "${rss:-0}" -gt "$MAX_RSS" ] && MAX_RSS=$rss
         [ "${fd:-0}" -gt "$MAX_FD" ] && MAX_FD=$fd
       fi
