@@ -7,7 +7,11 @@ PURGE_DATA="${PURGE_DATA:-0}"
 log()    { printf '[uninstall] %s\n' "$*"; }
 warn()   { printf '[uninstall] WARN: %s\n' "$*" >&2; }
 run()    { printf '+ %s\n' "$*"; "$@"; }
-rmf()    { [ -e "$DESTDIR$1" ] || [ -L "$DESTDIR$1" ] && run rm -f "$DESTDIR$1" || true; }
+rmf() {
+  if [ -e "$DESTDIR$1" ] || [ -L "$DESTDIR$1" ]; then
+    run rm -f "$DESTDIR$1"
+  fi
+}
 
 # --- single obsidian binary ------------------------------------------------
 rmf "$PREFIX/bin/obsidian"
@@ -29,10 +33,10 @@ rmf "/usr/libexec/obsidian/mihomo"
 
 # --- only touch the live system when not staging ---------------------------
 if [ -z "$DESTDIR" ]; then
-  command -v systemctl >/dev/null 2>&1 && {
+  if command -v systemctl >/dev/null 2>&1; then
     systemctl disable --now obsidian.service obsidian.socket 2>/dev/null || true
     systemctl daemon-reload || true
-  }
+  fi
   if [ "$PURGE_DATA" = 1 ]; then
     rm -rf /run/obsidian /var/lib/obsidian
   fi

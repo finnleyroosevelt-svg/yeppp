@@ -262,7 +262,7 @@ jobs:
           else
             echo "BLOCKED-BY-RUNNER: bpfel-unknown-none target not installed; skipping cargo test/clippy in verify-static (already run in pack-run)"
           fi
-          find installer -maxdepth 2 -name '*.sh' -print0 | xargs -0 -r shellcheck -x || true
+          find installer -maxdepth 2 -name '*.sh' -print0 | xargs -0 -r shellcheck -x
           for unit in systemd/units/*.service systemd/units/*.socket; do
             [ -e "$unit" ] && systemd-analyze verify "$unit" || true
           done
@@ -277,16 +277,81 @@ jobs:
           OBSIDIAN="$(find dist/bin -maxdepth 2 -type f -name obsidian | head -n 1)"
           test -f "$OBSIDIAN"
           chmod +x "$OBSIDIAN"
-          HELP_OUTPUT="$("$OBSIDIAN" --help 2>&1 || true)"
+          set +e
+          HELP_OUTPUT="$("$OBSIDIAN" --help 2>&1)"
+          HELP_EC=$?
+          set -e
           echo "$HELP_OUTPUT" | head -40
-          CLI_CMDS="$(echo "$HELP_OUTPUT" | grep -E "^      [a-z-]+ " | awk '{print $1}' || true)"
-          echo "CLI commands found: $CLI_CMDS"
-          if [ -z "$CLI_CMDS" ]; then
-            echo "BLOCKED-BY-RUNNER: obsidian binary not available in verify-static (install from bundle or cargo build)"
-          else
-            echo "PASS: CLI commands found"
+          if [ "$HELP_EC" -ne 0 ]; then
+            echo "FAIL: obsidian --help exit=$HELP_EC"
+            exit 1
           fi
+          CLI_CMDS="$(printf '%s\n' "$HELP_OUTPUT" | sed -n '/^Commands:/,/^$/p' | sed -n 's/^  \([a-z][a-z-]*\)[[:space:]].*/\1/p')"
+          echo "CLI_CMDS: $(echo $CLI_CMDS)"
+          MISSING=""
+          for c in daemon ctl adapter install uninstall; do
+            if printf '%s\n' "$CLI_CMDS" | grep -qx "$c"; then
+              echo "PASS: CLI command present: $c"
+            else
+              echo "FAIL: CLI command missing: $c"
+              MISSING="$MISSING $c"
+            fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "FAIL: missing CLI commands:$MISSING"
+            exit 1
+          fi
+          echo "PASS: CLI parity verified: daemon ctl adapter install uninstall"
           echo "=== Parity matrix complete ==="
+
+      - name: Lightweight soak (CLI, RSS, FD)
+        run: |
+          set -euo pipefail
+          OBSIDIAN="$(find dist/bin -maxdepth 2 -type f -name obsidian | head -n 1)"
+          test -f "$OBSIDIAN"
+          chmod +x "$OBSIDIAN"
+          {
+            echo "=== Soak start $(date -u +%FT%TZ) ==="
+            echo "binary: $OBSIDIAN ($(stat -c%s "$OBSIDIAN") bytes)"
+            timeout 60 bash -c '
+              set -u
+              OBS="$1"
+              START=$(date +%s)
+              ITER=0; MAX_RSS=0; MAX_FD=0; FAIL=0
+              while [ $(( $(date +%s) - START )) -lt 10 ]; do
+                for arg in --version --help; do
+                  timeout 5 "$OBS" "$arg" >/dev/null 2>&1 || FAIL=$((FAIL+1))
+                  "$OBS" "$arg" >/dev/null 2>&1 &
+                  p=$!
+                  while kill -0 "$p" 2>/dev/null; do
+                    if [ -r "/proc/$p/status" ]; then
+                      rss=$(awk "/^VmRSS:/{print \$2}" "/proc/$p/status" 2>/dev/null || echo 0)
+                      fd=$(ls "/proc/$p/fd" 2>/dev/null | wc -l)
+                      [ "${rss:-0}" -gt "$MAX_RSS" ] && MAX_RSS=$rss
+                      [ "${fd:-0}" -gt "$MAX_FD" ] && MAX_FD=$fd
+                    fi
+                  done
+                  wait "$p" 2>/dev/null || true
+                  ITER=$((ITER+1))
+                done
+              done
+              echo "iterations=$ITER"
+              echo "cli_failures=$FAIL"
+              echo "max_rss_kb=$MAX_RSS"
+              echo "max_fd=$MAX_FD"
+              echo "duration_s=$(( $(date +%s) - START ))"
+            ' _ "$OBSIDIAN"
+            echo "=== Soak end $(date -u +%FT%TZ) ==="
+          } | tee soak.log
+          grep -q '^cli_failures=0$' soak.log
+
+      - name: Upload soak log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsidian-soak-log
+          path: soak.log
+          if-no-files-found: warn
 
       - name: Test forgiving default (passthrough, system DNS, proxy=off)
         run: |
