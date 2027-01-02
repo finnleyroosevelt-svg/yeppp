@@ -98,8 +98,8 @@ jobs:
           test -n "$BPF_OBJ" && test -s "$BPF_OBJ"
           mkdir -p dist/bpf
           install -m 0644 "$BPF_OBJ" dist/bpf/bpf_lsm_tracker.bpf.o
-          checkmodule -M -m -o packaging/selinux/obsidian.mod packaging/selinux/obsidian.te
-          semodule_package -o packaging/selinux/obsidian.pp -m packaging/selinux/obsidian.mod
+          make -f /usr/share/selinux/devel/Makefile -C packaging/selinux
+          test -s packaging/selinux/obsidian.pp
           mkdir -p dist/selinux
           install -m 0644 packaging/selinux/obsidian.pp dist/selinux/obsidian.pp
           echo "BPF and SELinux artifacts built"

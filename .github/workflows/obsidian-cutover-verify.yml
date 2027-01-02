@@ -91,17 +91,18 @@ jobs:
           set -euo pipefail
           # Copy units to a temp dir for systemd-analyze
           TMPUNITS=$(mktemp -d)
-          cp packaging/systemd/obsidian.socket "$TMPUNITS/"
-          cp packaging/systemd/obsidian.service "$TMPUNITS/"
-          cp packaging/systemd/mihomo-slim.service "$TMPUNITS/"
-          mkdir -p "$TMPUNITS/mihomo-slim.service.d"
-          cp packaging/systemd/mihomo-slim.service.d/99-memory.conf "$TMPUNITS/mihomo-slim.service.d/"
+          mkdir -p "$TMPUNITS/etc/systemd/system"
+          cp packaging/systemd/obsidian.socket "$TMPUNITS/etc/systemd/system/"
+          cp packaging/systemd/obsidian.service "$TMPUNITS/etc/systemd/system/"
+          cp packaging/systemd/mihomo-slim.service "$TMPUNITS/etc/systemd/system/"
+          mkdir -p "$TMPUNITS/etc/systemd/system/mihomo-slim.service.d"
+          cp packaging/systemd/mihomo-slim.service.d/99-memory.conf "$TMPUNITS/etc/systemd/system/mihomo-slim.service.d/"
           # systemd-analyze verify
           if command -v systemd-analyze >/dev/null 2>&1; then
             systemd-analyze verify --root="$TMPUNITS" \
-              "$TMPUNITS/obsidian.socket" \
-              "$TMPUNITS/obsidian.service" \
-              "$TMPUNITS/mihomo-slim.service" 2>&1 || echo "WARN: systemd-analyze verify reported issues (may be environment-specific)"
+              obsidian.socket \
+              obsidian.service \
+              mihomo-slim.service 2>&1 || echo "WARN: systemd-analyze verify reported issues (may be environment-specific)"
             echo "systemd-analyze verify completed"
           else
             echo "systemd-analyze not available, skipping"
