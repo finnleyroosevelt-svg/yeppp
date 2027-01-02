@@ -17,10 +17,17 @@ rmf() {
 if [ -z "$DESTDIR" ] && command -v systemctl >/dev/null 2>&1; then
   systemctl disable --now obsidian.socket mihomo-slim.service 2>/dev/null \
     || warn "systemctl disable --now failed (live systemd may be unavailable)"
+  # Defensive legacy cleanup: remove any leftover obsidiand units without
+  # reintroducing a competing root daemon (disable only, never enable/start).
+  systemctl disable --now obsidiand.service obsidiand.socket 2>/dev/null || true
 fi
 
 # --- single obsidian binary ------------------------------------------------
 rmf "$PREFIX/bin/obsidian"
+# --- legacy obsidiand cleanup (defensive file removal, no competing daemon) ---
+rmf "$PREFIX/bin/obsidiand"
+rmf "/usr/lib/systemd/system/obsidiand.service"
+rmf "/usr/lib/systemd/system/obsidiand.socket"
 rmf "/usr/lib/obsidian/bpf_lsm_tracker.bpf.o"
 rmf "/usr/lib/obsidian/obsidian.pp"
 rmdir /usr/lib/obsidian 2>/dev/null || true
