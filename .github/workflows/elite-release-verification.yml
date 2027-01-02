@@ -361,7 +361,7 @@ jobs:
           echo "=== Testing profile equip/rollback ==="
           # Test install -> uninstall round-trip (idempotency)
           set +e
-          sudo -E env OBSIDIAN_BIN="$PWD/dist/bin/obsidian" MIHOMO_BIN="$PWD/dist/bin/mihomo-slim" bash dist/install.sh 2>&1
+          sudo env OBSIDIAN_BIN="$PWD/dist/bin/obsidian" MIHOMO_BIN="$PWD/dist/bin/mihomo-slim" bash dist/install.sh 2>&1
           INSTALL_EC=$?
           set -e
           if [ "$INSTALL_EC" -ne 0 ]; then
@@ -370,7 +370,7 @@ jobs:
             echo "PASS: install succeeded (exit=0)"
           fi
           set +e
-          sudo -E bash dist/uninstall.sh 2>&1
+          sudo bash dist/uninstall.sh 2>&1
           UNINSTALL_EC=$?
           set -e
           if [ "$UNINSTALL_EC" -ne 0 ]; then
