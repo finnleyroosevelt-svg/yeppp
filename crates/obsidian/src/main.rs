@@ -1,9 +1,8 @@
 use clap::{Parser, Subcommand};
 use obsidian_adapter::Args as AdapterArgs;
-use obsidian_daemon::Args as DaemonArgs;
 use obsidian_ctl::Cli as CtlCli;
+use obsidian_daemon::Args as DaemonArgs;
 use std::ffi::OsString;
-
 
 #[derive(Parser, Debug)]
 #[command(name = "obsidian", version, about = "Obsidian Linux Core")]
@@ -73,7 +72,11 @@ async fn main() -> anyhow::Result<()> {
             obsidian_adapter::run(adapter_args).await
         }
         // Install: delegate to installer script (still uses bash, but in-process)
-        Cmd::Install { prefix, assets, mihomo } => {
+        Cmd::Install {
+            prefix,
+            assets,
+            mihomo,
+        } => {
             // For now, keep using the installer script but via in-process call
             // This is acceptable since install.sh is a script, not a compiled binary
             let _ = std::process::Command::new("bash")
@@ -88,7 +91,10 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         // Uninstall: delegate to uninstaller script
-        Cmd::Uninstall { prefix, purge_config } => {
+        Cmd::Uninstall {
+            prefix,
+            purge_config,
+        } => {
             let _ = std::process::Command::new("bash")
                 .arg("installer/uninstall.sh")
                 .arg("--destdir")

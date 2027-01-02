@@ -2,9 +2,9 @@ name: Build and Test
 
 on:
   push:
-    branches: [fedora-core-implementation, linux-core-release-candidate, spike-bpf-lsm, slim-mihomo]
+    branches: [fedora-core-implementation, linux-core-release-candidate, spike-bpf-lsm]
   pull_request:
-    branches: [main, fedora-core-implementation, linux-core-release-candidate, slim-mihomo]
+    branches: [main, fedora-core-implementation, linux-core-release-candidate]
   workflow_dispatch:
 
 permissions:

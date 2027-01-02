@@ -18,12 +18,12 @@ pub use redact::redact;
 use clap::Parser;
 use libc;
 use service::AdapterService;
-use tracing_subscriber;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
 use tracing::info;
+use tracing_subscriber;
 
 #[derive(clap::Parser, Debug)]
 #[command(name = "obsidian-adapter", version)]

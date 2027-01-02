@@ -292,7 +292,6 @@ fn proto_str(p: &obsidian_common::Protocol) -> &'static str {
     }
 }
 
-
 pub fn run(cli: Cli) -> anyhow::Result<()> {
     match cli.cmd {
         Command::Status => {

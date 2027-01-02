@@ -1,10 +1,6 @@
 name: Obsidian Cutover Verify
 
 on:
-  push:
-    branches: [slim-mihomo]
-  pull_request:
-    branches: [slim-mihomo]
   workflow_dispatch:
 
 permissions:

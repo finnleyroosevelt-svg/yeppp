@@ -634,7 +634,7 @@ fn packaging_layout_agrees_with_runtime_assets() {
     for needle in [
         "User=obsidian",
         "Group=obsidian",
-        "ExecStart=/usr/bin/obsidiand --config /etc/obsidian/obsidian.toml --socket /run/obsidian/obsidian.sock --data /var/lib/obsidian/obsidian.db",
+        "ExecStart=/usr/bin/obsidian daemon --config /etc/obsidian/obsidian.toml --socket /run/obsidian/obsidian.sock --data /var/lib/obsidian/obsidian.db",
         "RuntimeDirectory=obsidian",
         "StateDirectory=obsidian",
         "ConfigurationDirectory=obsidian",
