@@ -1,0 +1,34 @@
+# Obsidian default nftables template (mode=passthrough)
+# Applied on install; rules managed by obsidian daemon.
+# Mode: passthrough - deny unsolicited inbound, allow established/related,
+# loopback, DHCP/DHCPv6 client, mDNS, and SSH; keep system DNS, proxy=off.
+#
+# Coexistence note: attaches at `priority filter` (0), the same base hook
+# priority as firewalld's `inet firewalld`. Both tables evaluate sequentially
+# (drop in either table drops the packet). Adjust SSH/LAN allowances below if
+# running on a remote or headless host before applying.
+
+# flush ruleset (done by install.sh/uninstall.sh, not in template)
+
+table inet obsidian {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        ct state established,related accept
+        iif lo accept
+        ip saddr 127.0.0.0/8 counter drop
+        # Allow DHCP/DHCPv6 client replies, mDNS (local LAN), and SSH inbound
+        udp sport 67 udp dport 68 accept
+        ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
+        udp dport 5353 accept
+        tcp dport 22 accept
+        reject with icmpx type admin-prohibited
+    }
+
+    chain output {
+        type filter hook output priority filter; policy accept;
+        ct state established,related accept
+        oif lo accept
+        ip daddr 127.0.0.0/8 counter drop
+        ct state new accept
+    }
+}

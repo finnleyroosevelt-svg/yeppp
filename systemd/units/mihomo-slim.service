@@ -1,0 +1,11 @@
+[Unit]
+Description=Obsidian adapter-managed Mihomo data plane (no standalone root process)
+After=obsidian.socket
+Wants=obsidian.socket
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+
+# Managed indirectly via obsidian.socket -> obsidian.service; do not enable directly.

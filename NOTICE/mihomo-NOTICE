@@ -1,0 +1,23 @@
+Obsidian Linux bundles a pruned slim build of upstream Mihomo as its networking
+engine.
+
+Component:      Mihomo
+Version:        v1.19.36
+Upstream:       https://github.com/MetaCubeX/mihomo
+Source commit:  d3dadabf36a8bc9b957f3b023e2b41d47cc17cd0
+Patch:          patches/0001-slim-mihomo.patch (deterministic pruning patch)
+Build:          Go 1.26.12, CGO_ENABLED=0, -trimpath,
+                -ldflags="-s -w -buildid= -X Version=v1.19.36 -X BuildTime=<tag time>"
+                -tags '!with_gvisor no_zerotier no_easytier no_naive no_tailscale'
+Binary SHA-256: ef40e6f3dde0589422595189f9f476b08f04f963f6e14a495fa6942d947388e5
+License:        GPL-3.0-only (see upstream LICENSE and source above)
+
+The binary is installed at /usr/libexec/obsidian/mihomo and is executed as an
+unprivileged, externally supervised sidecar process. Obsidian does not embed
+Mihomo or Clash Verge Rev source code in the Rust workspace. The bundled binary
+is built in CI from the pinned upstream tag with the patch above; corresponding
+source is the upstream tag at the source commit plus that patch.
+
+Legal review of GPL-3.0 distribution obligations (including corresponding
+source offer requirements) is an external release gate. Do not publish a
+production release until that review is complete.

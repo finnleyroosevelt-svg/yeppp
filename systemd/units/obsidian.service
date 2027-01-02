@@ -1,0 +1,48 @@
+[Unit]
+Description=Obsidian Linux Core Daemon (Mihomo networking engine)
+After=network.target firewalld.service
+Wants=firewalld.service
+
+[Service]
+Type=simple
+User=obsidian
+Group=obsidian
+ExecStart=/usr/bin/obsidian daemon --config /etc/obsidian/obsidian.toml --socket /run/obsidian/obsidian.sock --data /var/lib/obsidian/obsidian.db
+Restart=on-failure
+RestartSec=5
+RuntimeDirectory=obsidian
+RuntimeDirectoryMode=0700
+StateDirectory=obsidian
+StateDirectoryMode=0750
+ConfigurationDirectory=obsidian
+ConfigurationDirectoryMode=0750
+UMask=0077
+# Allow libbpf to lock the BPF object and maps in memory.
+LimitMEMLOCK=infinity
+LimitNOFILE=65536
+# The daemon keeps only the capabilities needed for nftables, TUN setup and
+# optional BPF loading. It spawns obsidian-adapter as the same uid; the adapter
+# clears all capabilities/ambient capabilities, sets no_new_privs and
+# supervises the package-managed Mihomo binary (also run with empty CapEff and
+# no_new_privs; it receives only the helper-created TUN descriptor at fd 100).
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_BPF CAP_PERFMON
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_BPF CAP_PERFMON
+NoNewPrivileges=false
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectClock=true
+ProtectHostname=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ReadWritePaths=/var/lib/obsidian /run/obsidian
+# Note: requires /usr/lib/obsidian/obsidian.pp to be loaded via `semodule -i`
+# on enforcing SELinux hosts before starting this unit.
+SELinuxContext=system_u:system_r:obsidian_t:s0
+
+# Socket-activated: obsidian.socket (WantedBy=sockets.target) triggers this unit.
+# Daemon should adopt LISTEN_FDS when activated by obsidian.socket; do NOT
+# enable obsidian.service directly.
