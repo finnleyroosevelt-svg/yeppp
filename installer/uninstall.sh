@@ -26,10 +26,8 @@ rmf "/usr/lib/obsidian/obsidian.pp"
 rmdir /usr/lib/obsidian 2>/dev/null || true
 
 # only remove legacy symlinks if they point at obsidian
-for n in obsidianctl; do
-  p="$DESTDIR$PREFIX/bin/$n"
-  [ -L "$p" ] && [ "$(readlink "$p")" = "obsidian" ] && rm -f "$p"
-done
+p="$DESTDIR$PREFIX/bin/obsidianctl"
+[ -L "$p" ] && [ "$(readlink "$p")" = "obsidian" ] && rm -f "$p"
 
 # --- mihomo-slim and shared assets -----------------------------------------
 rmf "/usr/libexec/obsidian/mihomo"
