@@ -113,7 +113,7 @@ jobs:
           echo "OK: obsidian.socket has 0700 runtime dir and 0600 socket"
           # Verify obsidian.service is NOT enabled at boot (no unconditional WantedBy=multi-user.target)
           # Ignore commented lines starting with #
-          if grep -qv "^#" packaging/systemd/obsidian.service | grep -q "WantedBy=multi-user.target"; then
+          if grep -v "^#" packaging/systemd/obsidian.service | grep -q "WantedBy=multi-user.target"; then
             echo "FAIL: obsidian.service must NOT be enabled at boot"
             exit 1
           fi

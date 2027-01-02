@@ -41,5 +41,5 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 ReadWritePaths=/var/lib/obsidian /run/obsidian
 SELinuxContext=system_u:system_r:obsidian_t:s0
 
-[Install]
-WantedBy=multi-user.target
+# Socket-activated: obsidian.socket (WantedBy=sockets.target) triggers this unit.
+# Do NOT enable obsidian.service directly.

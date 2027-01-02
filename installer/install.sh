@@ -101,7 +101,7 @@ if [ -z "$DESTDIR" ] && [ "$ENABLE_SERVICES" = 1 ]; then
   fi
   if command -v systemctl >/dev/null 2>&1; then
     run systemctl daemon-reload || warn "systemctl daemon-reload failed"
-    run systemctl enable --now obsidian.socket obsidian.service \
+    run systemctl enable --now obsidian.socket \
       || warn "systemctl enable failed (live systemd may be unavailable)"
   fi
 else

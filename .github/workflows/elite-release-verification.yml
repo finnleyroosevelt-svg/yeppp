@@ -140,7 +140,7 @@ jobs:
           # Copy BPF and SELinux artifacts to dist
           mkdir -p dist/bpf dist/selinux
           if [ -f dist/bpf/bpf_lsm_tracker.bpf.o ]; then
-            cp dist/bpf/bpf_lsm_tracker.bpf.o dist/bpf/bpf_lsm_tracker.bpf.o
+            : # already present from the BPF build step
           else
             BPF_OBJ="$(find target -name bpf_lsm_tracker.bpf.o | head -n 1)"
             test -n "$BPF_OBJ" && test -s "$BPF_OBJ"

@@ -15,7 +15,7 @@ rmf() {
 
 # --- stop and disable services BEFORE deleting unit files ------------------
 if [ -z "$DESTDIR" ] && command -v systemctl >/dev/null 2>&1; then
-  systemctl disable --now obsidian.service obsidian.socket mihomo-slim.service obsidiand.service obsidiand.socket 2>/dev/null \
+  systemctl disable --now obsidian.socket mihomo-slim.service 2>/dev/null \
     || warn "systemctl disable --now failed (live systemd may be unavailable)"
 fi
 
@@ -26,7 +26,7 @@ rmf "/usr/lib/obsidian/obsidian.pp"
 rmdir /usr/lib/obsidian 2>/dev/null || true
 
 # only remove legacy symlinks if they point at obsidian
-for n in obsidiand obsidianctl obsidian-adapter; do
+for n in obsidianctl; do
   p="$DESTDIR$PREFIX/bin/$n"
   [ -L "$p" ] && [ "$(readlink "$p")" = "obsidian" ] && rm -f "$p"
 done
@@ -39,14 +39,13 @@ rmf "/usr/lib/sysusers.d/obsidian.conf"
 rmf "/usr/share/obsidian/mihomo/NOTICE"
 
 # --- systemd units ---------------------------------------------------------
-for u in obsidian.service obsidian.socket mihomo-slim.service obsidiand.service obsidiand.socket; do
+for u in obsidian.service obsidian.socket mihomo-slim.service; do
   rmf "/usr/lib/systemd/system/$u"
 done
 rm -rf "$DESTDIR/usr/lib/systemd/system/mihomo-slim.service.d" \
        "$DESTDIR/usr/lib/systemd/system/obsidian.service.d" 2>/dev/null || true
 rmf "/etc/obsidian/obsidian-default.nft"
 rmf "/etc/obsidian/obsidian.toml"
-rmf "/etc/obsidian/slim-host-doh.yaml"
 
 # --- only touch the live system when not staging ---------------------------
 if [ -z "$DESTDIR" ]; then
