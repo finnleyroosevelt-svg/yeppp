@@ -55,6 +55,9 @@ if [ -z "$DESTDIR" ]; then
   fi
   if [ "$PURGE_DATA" = 1 ]; then
     rm -rf /run/obsidian /var/lib/obsidian
+  else
+    # Remove the runtime/state directories only when empty; keep user data.
+    rmdir /run/obsidian /var/lib/obsidian 2>/dev/null || true
   fi
   rm -rf /usr/libexec/obsidian /etc/obsidian /usr/share/obsidian
 else
