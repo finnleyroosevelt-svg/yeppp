@@ -42,7 +42,8 @@ jobs:
           set -euo pipefail
           dnf install -y --setopt=install_weak_deps=False \
             cargo rustc nftables iproute procps-ng git tar gzip ca-certificates \
-            ShellCheck systemd-udev openssl-devel bpftool libbpf-devel kernel-headers clang
+            ShellCheck systemd-udev openssl-devel bpftool libbpf-devel kernel-headers clang \
+            policycoreutils selinux-policy-devel
 
       - name: Build release binaries
         run: |
@@ -89,6 +90,20 @@ jobs:
           test "$GZ_SHA" = "$MIHOMO_GZ_SHA256"
           echo "PASS: patch, mihomo-slim binary and gz match the 3 pinned checksums"
 
+      - name: Build BPF and SELinux artifacts
+        run: |
+          set -euo pipefail
+          cargo build -p obsidian-bpf
+          BPF_OBJ="$(find target -name bpf_lsm_tracker.bpf.o | head -n 1)"
+          test -n "$BPF_OBJ" && test -s "$BPF_OBJ"
+          mkdir -p dist/bpf
+          install -m 0644 "$BPF_OBJ" dist/bpf/bpf_lsm_tracker.bpf.o
+          checkmodule -M -m -o packaging/selinux/obsidian.mod packaging/selinux/obsidian.te
+          semodule_package -o packaging/selinux/obsidian.pp -m packaging/selinux/obsidian.mod
+          mkdir -p dist/selinux
+          install -m 0644 packaging/selinux/obsidian.pp dist/selinux/obsidian.pp
+          echo "BPF and SELinux artifacts built"
+
       - name: Build release binaries & generate SHA256SUMS
         run: |
           set -euo pipefail
@@ -122,10 +137,22 @@ jobs:
           cp installer/install.sh dist/
           cp installer/uninstall.sh dist/
 
+          # Copy BPF and SELinux artifacts to dist
+          mkdir -p dist/bpf dist/selinux
+          if [ -f dist/bpf/bpf_lsm_tracker.bpf.o ]; then
+            cp dist/bpf/bpf_lsm_tracker.bpf.o dist/bpf/bpf_lsm_tracker.bpf.o
+          else
+            BPF_OBJ="$(find target -name bpf_lsm_tracker.bpf.o | head -n 1)"
+            test -n "$BPF_OBJ" && test -s "$BPF_OBJ"
+            install -m 0644 "$BPF_OBJ" dist/bpf/bpf_lsm_tracker.bpf.o
+          fi
+          if [ -f packaging/selinux/obsidian.pp ]; then
+            cp packaging/selinux/obsidian.pp dist/selinux/obsidian.pp
+          fi
+
           # Copy config, sysusers, tmpfiles, polkit and NOTICE for reference
           mkdir -p dist/config dist/polkit dist/tmpfiles dist/sysusers dist/NOTICE
           cp packaging/config/obsidian.toml.example dist/config/obsidian.toml
-          cp packaging/config/slim-host-doh.yaml dist/config/slim-host-doh.yaml
           cp packaging/polkit/org.obsidian.firewall.policy dist/polkit/
           cp packaging/tmpfiles/obsidian.conf dist/tmpfiles/
           cp packaging/sysusers.d/obsidian.conf dist/sysusers/obsidian.conf
@@ -138,13 +165,14 @@ jobs:
             bin/obsidian \
             bin/mihomo-slim \
             bin/mihomo-slim.gz \
+            bpf/bpf_lsm_tracker.bpf.o \
+            selinux/obsidian.pp \
             systemd/units/obsidian.service \
             systemd/units/obsidian.socket \
             systemd/units/mihomo-slim.service \
             systemd/dropins/99-memory.conf \
             nft/obsidian-default.nft \
             config/obsidian.toml \
-            config/slim-host-doh.yaml \
             polkit/org.obsidian.firewall.policy \
             tmpfiles/obsidian.conf \
             sysusers/obsidian.conf \
@@ -178,6 +206,8 @@ jobs:
           name: obsidian-artifacts-fedora
           path: |
             dist/bin/
+            dist/bpf/
+            dist/selinux/
             dist/systemd/
             dist/nft/
             dist/config/
@@ -241,6 +271,8 @@ jobs:
           test -f dist/bin/obsidian
           test -f dist/bin/mihomo-slim
           test -f dist/bin/mihomo-slim.gz
+          test -f dist/bpf/bpf_lsm_tracker.bpf.o
+          test -f dist/selinux/obsidian.pp
           test -d dist/systemd/units
           test -d dist/nft
           echo "PASS: Artifact structure verified"

@@ -557,6 +557,12 @@ impl DaemonCore {
                         message: e,
                     };
                 }
+                if updated.identity.is_some() && !self.per_app_enforcement_available() {
+                    return IpcResponse::Error {
+                        code: "BLOCKED".into(),
+                        message: "per-application enforcement is unavailable; identity-specific rules cannot be installed in UID-only mode".into(),
+                    };
+                }
                 let now = Utc::now();
                 if let Err(e) = validate_and_normalize_rule(&mut updated, now) {
                     return IpcResponse::Error {
@@ -1944,6 +1950,15 @@ fn apply_rule_update(
     }
     if let Some(protocol) = update.protocol {
         rule.protocol = Some(protocol);
+    }
+    if let Some(uid) = update.uid {
+        rule.uid = Some(uid);
+    }
+    if let Some(identity) = update.identity {
+        rule.identity = Some(identity);
+    }
+    if let Some(scope) = update.scope {
+        rule.scope = scope;
     }
     Ok(())
 }

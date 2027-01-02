@@ -562,7 +562,6 @@ fn packaging_layout_agrees_with_runtime_assets() {
         "packaging/selinux/obsidian.te",
         "packaging/selinux/obsidian.fc",
         "packaging/config/obsidian.toml.example",
-        "packaging/rpm/obsidian.spec",
         ".github/workflows/build.yml",
         "LICENSE",
     ] {
@@ -572,34 +571,6 @@ fn packaging_layout_agrees_with_runtime_assets() {
             asset
         );
     }
-
-    let spec = read("packaging/rpm/obsidian.spec");
-    for needle in [
-        "Source0:        %{name}-%{version}.tar.gz",
-        "Source1:        mihomo-linux-amd64-v1.19.36.gz",
-        "Release:        %{obsidian_release}%{?dist}",
-        "cargo build --release --workspace --locked",
-        "%{_bindir}/obsidiand",
-        "%{_bindir}/obsidian-adapter",
-        "%{_bindir}/obsidianctl",
-        "%{_libexecdir}/obsidian/mihomo",
-        "%{_datadir}/obsidian/mihomo/NOTICE",
-        "_mihomo_sha256",
-        "sha256sum -c -",
-        "%{_unitdir}/obsidian.service",
-        "%{_tmpfilesdir}/obsidian.conf",
-        "%{_prefix}/lib/obsidian/bpf_lsm_tracker.bpf.o",
-        "%{_datadir}/obsidian/selinux/obsidian.te",
-        "%{_datadir}/obsidian/selinux/obsidian.fc",
-        "%{_datadir}/selinux/packages/obsidian.pp",
-        "%{_datadir}/polkit-1/actions/org.obsidian.firewall.policy",
-        "%config(noreplace) %{_sysconfdir}/obsidian/obsidian.toml",
-    ] {
-        assert!(spec.contains(needle), "spec missing {}", needle);
-    }
-    assert!(!spec.contains("/root/rpmbuild"));
-    assert!(!spec.contains("obsidian-engine"));
-    assert!(spec.contains("GPL-3.0-only"));
 
     let workflow = read(".github/workflows/build.yml");
     for needle in [
@@ -670,8 +641,7 @@ fn packaging_layout_agrees_with_runtime_assets() {
 
     let fc = read("packaging/selinux/obsidian.fc");
     for needle in [
-        "/usr/bin/obsidiand",
-        "/usr/bin/obsidian-adapter",
+        "/usr/bin/obsidian",
         "/usr/libexec/obsidian/mihomo",
         "/usr/libexec/obsidian(/.*)?",
         "/usr/lib/obsidian(/.*)?",

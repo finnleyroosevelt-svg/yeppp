@@ -1048,6 +1048,8 @@ dependencies = [
  "obsidian-adapter",
  "obsidian-daemon",
  "obsidianctl",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

@@ -1,17 +1,12 @@
 [Unit]
-Description=Mihomo Slim (resident data plane, TUN/proxy sessions)
-After=network.target obsidian.socket
+Description=Obsidian adapter-managed Mihomo data plane (no standalone root process)
+After=obsidian.socket
 Wants=obsidian.socket
 
 [Service]
-# Resident data plane for live TUN/proxy sessions.
-# GOMEMLIMIT caps Go's heap to keep RSS in the ~22.5–33.4 MiB plateau.
-# cgroup v2 MemoryHigh/MemoryMax bounds enforce the same from the kernel side.
-# Do NOT add GODEBUG=madvdontneed=1 as default unless A/B soak metrics confirm.
-Environment=GOMEMLIMIT=40M
-ExecStart=/usr/libexec/obsidian/mihomo --config /etc/obsidian/slim-host-doh.yaml
-# cgroup v2 bounds — set after service start via drop-in or systemd slice.
-# See mihomo-slim.cgroup.conf for persistent cgroup settings.
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
 
 [Install]
 WantedBy=multi-user.target

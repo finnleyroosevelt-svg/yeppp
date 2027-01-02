@@ -57,6 +57,9 @@ pub struct RuleUpdate {
     pub dst: Option<Destination>,
     pub port: Option<u16>,
     pub protocol: Option<Protocol>,
+    pub uid: Option<u32>,
+    pub identity: Option<AppIdentity>,
+    pub scope: Option<RuleScope>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

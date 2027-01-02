@@ -1,5 +1,4 @@
-/usr/bin/obsidiand -- gen_context(system_u:object_r:obsidian_exec_t,s0)
-/usr/bin/obsidian-adapter -- gen_context(system_u:object_r:obsidian_adapter_exec_t,s0)
+/usr/bin/obsidian -- gen_context(system_u:object_r:obsidian_exec_t,s0)
 /usr/libexec/obsidian/mihomo -- gen_context(system_u:object_r:obsidian_mihomo_exec_t,s0)
 /usr/libexec/obsidian(/.*)? gen_context(system_u:object_r:obsidian_lib_t,s0)
 /usr/lib/obsidian(/.*)? gen_context(system_u:object_r:obsidian_lib_t,s0)

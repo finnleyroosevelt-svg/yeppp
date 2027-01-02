@@ -91,35 +91,35 @@ jobs:
           set -euo pipefail
           # Copy units to a temp dir for systemd-analyze
           TMPUNITS=$(mktemp -d)
-          cp packaging/systemd/obsidiand.socket "$TMPUNITS/"
-          cp packaging/systemd/obsidiand.service "$TMPUNITS/"
+          cp packaging/systemd/obsidian.socket "$TMPUNITS/"
+          cp packaging/systemd/obsidian.service "$TMPUNITS/"
           cp packaging/systemd/mihomo-slim.service "$TMPUNITS/"
           mkdir -p "$TMPUNITS/mihomo-slim.service.d"
           cp packaging/systemd/mihomo-slim.service.d/99-memory.conf "$TMPUNITS/mihomo-slim.service.d/"
           # systemd-analyze verify
           if command -v systemd-analyze >/dev/null 2>&1; then
             systemd-analyze verify --root="$TMPUNITS" \
-              "$TMPUNITS/obsidiand.socket" \
-              "$TMPUNITS/obsidiand.service" \
+              "$TMPUNITS/obsidian.socket" \
+              "$TMPUNITS/obsidian.service" \
               "$TMPUNITS/mihomo-slim.service" 2>&1 || echo "WARN: systemd-analyze verify reported issues (may be environment-specific)"
             echo "systemd-analyze verify completed"
           else
             echo "systemd-analyze not available, skipping"
           fi
           # Verify 0700 runtime dir + 0600 socket in socket unit
-          grep -q "RuntimeDirectoryMode=0700" packaging/systemd/obsidiand.socket
-          grep -q "SocketMode=0600" packaging/systemd/obsidiand.socket
-          echo "OK: obsidiand.socket has 0700 runtime dir and 0600 socket"
-          # Verify obsidiand.service is NOT enabled at boot (no unconditional WantedBy=multi-user.target)
+          grep -q "RuntimeDirectoryMode=0700" packaging/systemd/obsidian.socket
+          grep -q "SocketMode=0600" packaging/systemd/obsidian.socket
+          echo "OK: obsidian.socket has 0700 runtime dir and 0600 socket"
+          # Verify obsidian.service is NOT enabled at boot (no unconditional WantedBy=multi-user.target)
           # Ignore commented lines starting with #
-          if grep -qv "^#" packaging/systemd/obsidiand.service | grep -q "WantedBy=multi-user.target"; then
-            echo "FAIL: obsidiand.service must NOT be enabled at boot"
+          if grep -qv "^#" packaging/systemd/obsidian.service | grep -q "WantedBy=multi-user.target"; then
+            echo "FAIL: obsidian.service must NOT be enabled at boot"
             exit 1
           fi
-          echo "OK: obsidiand.service is not enabled for boot"
-          # Verify obsidiand.socket IS enabled
-          grep -q "WantedBy=sockets.target" packaging/systemd/obsidiand.socket
-          echo "OK: obsidiand.socket is enabled via sockets.target"
+          echo "OK: obsidian.service is not enabled for boot"
+          # Verify obsidian.socket IS enabled
+          grep -q "WantedBy=sockets.target" packaging/systemd/obsidian.socket
+          echo "OK: obsidian.socket is enabled via sockets.target"
           # Verify memory drop-in values
           grep -q "GOMEMLIMIT=40MiB" packaging/systemd/mihomo-slim.service.d/99-memory.conf
           grep -q "MemoryHigh=45M" packaging/systemd/mihomo-slim.service.d/99-memory.conf
@@ -155,8 +155,8 @@ jobs:
           grep -q "biased;" crates/obsidian-core/src/server.rs
           echo "OK: biased select prioritizes connections over idle timer"
           # Verify Type=simple in service unit (no sd_notify dependency)
-          grep -q "Type=simple" packaging/systemd/obsidiand.service
-          echo "OK: obsidiand.service uses Type=simple (no sd_notify dependency)"
+          grep -q "Type=simple" packaging/systemd/obsidian.service
+          echo "OK: obsidian.service uses Type=simple (no sd_notify dependency)"
           # Verify idle-exit timeout with grace window
           grep -q "final_window" crates/obsidian-core/src/server.rs
           echo "OK: 50ms grace window on idle-exit present"
@@ -245,8 +245,8 @@ jobs:
         run: |
           echo "===== CUTOVER VERIFICATION SUMMARY ====="
           echo "Patch SHA-256: $(sha256sum patches/0001-slim-mihomo.patch | awk '{print $1}')"
-          echo "Socket unit: obsidiand.socket (enabled via sockets.target)"
-          echo "Service unit: obsidiand.service (NOT enabled at boot, socket-activated)"
+          echo "Socket unit: obsidian.socket (enabled via sockets.target)"
+          echo "Service unit: obsidian.service (NOT enabled at boot, socket-activated)"
           echo "Memory bounds: GOMEMLIMIT=40M, MemoryHigh=45M, MemoryMax=50M"
           echo "GODEBUG=madvdontneed=1: NOT set as default"
           echo "Cold-archive: checksums verified, no deletions"

@@ -6,7 +6,7 @@ use uuid::Uuid;
 #[derive(Parser, Debug)]
 #[command(name = "obsidianctl", version, about = "Obsidian Linux Core control")]
 pub struct Cli {
-    #[arg(long, default_value = "/run/obsidian/obsidian.sock")]
+    #[arg(long, default_value = "/run/obsidian/obsidian.sock", global = true)]
     socket: String,
     #[arg(long, global = true)]
     json: bool,
@@ -21,6 +21,7 @@ enum Command {
     Health,
     Diagnostics,
     Firewall,
+    FirewallReset,
     FirewallReload,
     FirewallReconcile,
     Enforcement,
@@ -33,6 +34,10 @@ enum Command {
         pid: u32,
     },
     Config,
+    ConfigSet {
+        key: String,
+        value: String,
+    },
     ConfigValidate,
     ConfigPath,
     Logs {
@@ -56,6 +61,8 @@ enum Command {
         follow: bool,
         #[arg(long, default_value = "50")]
         limit: usize,
+        #[arg(long)]
+        since: Option<String>,
     },
     Network {
         #[command(subcommand)]
@@ -99,7 +106,18 @@ enum Command {
 
 #[derive(Subcommand, Debug)]
 enum RuleAction {
-    List,
+    List {
+        #[arg(long)]
+        uid: Option<u32>,
+        #[arg(long)]
+        action: Option<String>,
+        #[arg(long)]
+        enabled: Option<bool>,
+        #[arg(long)]
+        expired: Option<bool>,
+        #[arg(long)]
+        identity: Option<String>,
+    },
     Show {
         id: Uuid,
     },
@@ -118,6 +136,12 @@ enum RuleAction {
         protocol: Option<String>,
         #[arg(long, default_value = "permanent")]
         duration: String,
+        #[arg(long)]
+        identity: Option<String>,
+        #[arg(long, default_value = "system")]
+        scope: String,
+        #[arg(long)]
+        family: Option<String>,
     },
     Update {
         id: Uuid,
@@ -135,6 +159,12 @@ enum RuleAction {
         protocol: Option<String>,
         #[arg(long)]
         duration: Option<String>,
+        #[arg(long)]
+        uid: Option<u32>,
+        #[arg(long)]
+        identity: Option<String>,
+        #[arg(long)]
+        scope: Option<String>,
     },
     Enable {
         id: Uuid,
@@ -144,6 +174,13 @@ enum RuleAction {
     },
     Delete {
         id: Uuid,
+        #[arg(long)]
+        yes: bool,
+        #[arg(long)]
+        force: bool,
+    },
+    Validate {
+        id: Option<Uuid>,
     },
 }
 
@@ -455,12 +492,25 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
             }
         }
         Command::Rules { action } => match action {
-            RuleAction::List => {
+            RuleAction::List {
+                uid,
+                action,
+                enabled,
+                expired,
+                identity,
+            } => {
+                use obsidian_common::AppIdentity;
+                let mut filter: obsidian_common::RuleFilter = Default::default();
+                filter.uid = uid;
+                if let Some(a) = action {
+                    filter.action = Some(parse_rule_action(&a)?);
+                }
+                filter.enabled = enabled;
+                filter.expired = expired;
+                filter.identity = identity.map(|s| AppIdentity::Unknown { comm: s, uid: uid.unwrap_or(0) });
                 let resp = send_request(
                     &cli.socket,
-                    &IpcRequest::RulesList {
-                        filter: Default::default(),
-                    },
+                    &IpcRequest::RulesList { filter },
                 )?;
                 if let IpcResponse::Rules(rs) = resp {
                     if cli.json {
@@ -499,8 +549,11 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
                 dst,
                 protocol,
                 duration,
+                identity,
+                scope,
+                family,
             } => {
-                use obsidian_common::{Destination, FirewallRule};
+                use obsidian_common::{AddressFamily, AppIdentity, Destination, FirewallRule, RuleScope};
                 let ra = parse_rule_action(&action)?;
                 if let Some(p) = port {
                     if p == 0 {
@@ -512,6 +565,23 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
                 if port.is_some() && proto.is_none() {
                     anyhow::bail!("--port requires --protocol tcp or udp");
                 }
+                let rule_identity = identity.map(|s| AppIdentity::Unknown { comm: s, uid: uid.unwrap_or(0) });
+                let rule_scope = if scope == "system" {
+                    RuleScope::System
+                } else if let Some(uid) = scope.strip_prefix("user:").and_then(|v| v.parse::<u32>().ok()) {
+                    RuleScope::User(uid)
+                } else if let Some(unit) = scope.strip_prefix("service:") {
+                    RuleScope::Service(unit.to_string())
+                } else if let Some(cid) = scope.strip_prefix("container:") {
+                    RuleScope::Container(cid.to_string())
+                } else {
+                    anyhow::bail!("invalid scope '{}': use system, user:<uid>, service:<unit> or container:<id>", scope);
+                };
+                let rule_family = family.as_deref().map(|s| match s.trim().to_ascii_lowercase().as_str() {
+                    "ipv4" | "v4" => AddressFamily::V4,
+                    "ipv6" | "v6" => AddressFamily::V6,
+                    other => panic!("invalid family {}", other),
+                });
                 let dst_obj = match dst {
                     Some(d) => {
                         let (addr, family) = parse_dst_addr(&d)?;
@@ -538,10 +608,10 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
                     enabled: true,
                     action: ra,
                     duration: dur,
-                    identity: None,
-                    scope: obsidian_common::RuleScope::System,
+                    identity: rule_identity,
+                    scope: rule_scope,
                     protocol: proto,
-                    family: dst_obj.as_ref().map(|d| d.family),
+                    family: rule_family.or_else(|| dst_obj.as_ref().map(|d| d.family)),
                     dst: dst_obj,
                     port,
                     uid,
@@ -568,6 +638,9 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
                 dst,
                 protocol,
                 duration,
+                uid,
+                identity,
+                scope,
             } => {
                 use obsidian_common::{Destination, RuleUpdate};
                 if let Some(p) = port {
@@ -593,6 +666,21 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
                     Some(obsidian_common::RuleDuration::Temporary { expires }) => Some(expires),
                     _ => None,
                 };
+                let update_uid = uid;
+                let update_identity = identity.map(|s| obsidian_common::AppIdentity::Unknown { comm: s, uid: uid.unwrap_or(0) });
+                let update_scope = scope.as_deref().map(|s| {
+                    if s == "system" {
+                        obsidian_common::RuleScope::System
+                    } else if let Some(uid) = s.strip_prefix("user:").and_then(|v| v.parse::<u32>().ok()) {
+                        obsidian_common::RuleScope::User(uid)
+                    } else if let Some(unit) = s.strip_prefix("service:") {
+                        obsidian_common::RuleScope::Service(unit.to_string())
+                    } else if let Some(cid) = s.strip_prefix("container:") {
+                        obsidian_common::RuleScope::Container(cid.to_string())
+                    } else {
+                        obsidian_common::RuleScope::System
+                    }
+                });
                 let update = RuleUpdate {
                     name,
                     enabled,
@@ -602,12 +690,42 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
                     dst: dst_obj,
                     port,
                     protocol: proto,
+                    uid: update_uid,
+                    identity: update_identity,
+                    scope: update_scope,
                 };
                 let resp = send_request(&cli.socket, &IpcRequest::RulesUpdate { id, update })?;
                 if cli.json {
                     println!("{}", serde_json::to_string_pretty(&resp)?);
                 } else {
                     print_resp(&resp, cli.json)?;
+                }
+            }
+            RuleAction::Validate { id } => {
+                if let Some(id) = id {
+                    let show = send_request(&cli.socket, &IpcRequest::RulesShow { id })?;
+                    match show {
+                        IpcResponse::Rule(rule) => {
+                            let resp = send_request(&cli.socket, &IpcRequest::RulesValidate { rule })?;
+                            if cli.json {
+                                println!("{}", serde_json::to_string_pretty(&resp)?);
+                            } else if let IpcResponse::Validation { valid, message } = resp {
+                                println!("policy {}: valid: {} - {}", id, valid, message);
+                            } else {
+                                print_resp(&resp, cli.json)?;
+                            }
+                        }
+                        other => print_resp(&other, cli.json)?,
+                    }
+                } else {
+                    let resp = send_request(&cli.socket, &IpcRequest::RulesValidateAll)?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    } else if let IpcResponse::Validation { valid, message } = resp {
+                        println!("valid: {} - {}", valid, message);
+                    } else {
+                        print_resp(&resp, cli.json)?;
+                    }
                 }
             }
             RuleAction::Enable { id } => {
@@ -630,14 +748,15 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
                     print_resp(&resp, cli.json)?;
                 }
             }
-            RuleAction::Delete { id } => {
-                // confirmation
-                eprintln!("Deleting rule {}. Continue? (y/N)", id);
-                let mut input = String::new();
-                std::io::stdin().read_line(&mut input)?;
-                if !input.trim().eq_ignore_ascii_case("y") {
-                    println!("aborted");
-                    return Ok(());
+            RuleAction::Delete { id, yes, force } => {
+                if !(yes || force) {
+                    eprintln!("Deleting rule {}. Continue? (y/N)", id);
+                    let mut input = String::new();
+                    std::io::stdin().read_line(&mut input)?;
+                    if !input.trim().eq_ignore_ascii_case("y") {
+                        println!("aborted");
+                        return Ok(());
+                    }
                 }
                 let resp = send_request(&cli.socket, &IpcRequest::RulesDelete { id })?;
                 if cli.json {
@@ -731,8 +850,20 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
                 }
             }
         },
-        Command::Events { follow, limit } => {
-            let resp = send_request(&cli.socket, &IpcRequest::Events { since: None, limit })?;
+        Command::Events { follow, limit, since } => {
+            let since_ts = if let Some(s) = since {
+                if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&s) {
+                    Some(dt.with_timezone(&chrono::Utc))
+                } else if let Ok(secs) = s.parse::<i64>() {
+                    use chrono::TimeZone;
+                    chrono::Utc.timestamp_opt(secs, 0).single()
+                } else {
+                    anyhow::bail!("invalid --since timestamp '{}': use RFC3339 or Unix seconds", s);
+                }
+            } else {
+                None
+            };
+            let resp = send_request(&cli.socket, &IpcRequest::Events { since: since_ts, limit })?;
             let mut last_ts: Option<chrono::DateTime<chrono::Utc>> = None;
             if let IpcResponse::Events(es) = resp {
                 if cli.json {
@@ -1083,7 +1214,21 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
             }
             SubscriptionAction::Status => {
                 let resp = send_request(&cli.socket, &IpcRequest::ProfileList)?;
-                print_resp(&resp, cli.json)?;
+                if let IpcResponse::ProfileList(ps) = resp {
+                    let subs: Vec<_> = ps
+                        .into_iter()
+                        .filter(|p| p.subscription_url.is_some() || p.source == "subscription")
+                        .collect();
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&subs)?);
+                    } else {
+                        for p in subs {
+                            println!("{} {}", p.id, p.name);
+                        }
+                    }
+                } else {
+                    print_resp(&resp, cli.json)?;
+                }
             }
         },
         Command::Proxy { action } => match action {
@@ -1247,6 +1392,12 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
             } else {
                 print_resp(&resp, cli.json)?;
             }
+        }
+        Command::FirewallReset => {
+            anyhow::bail!("firewall reset is not yet implemented in this build")
+        }
+        Command::ConfigSet { key, value } => {
+            anyhow::bail!("config set {} {} is not yet implemented in this build", key, value)
         }
         Command::ConfigValidate => {
             let resp = send_request(&cli.socket, &IpcRequest::ConfigValidate)?;

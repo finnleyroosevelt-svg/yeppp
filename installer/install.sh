@@ -46,6 +46,31 @@ else
   warn "mihomo-slim binary not found; $DESTDIR/usr/libexec/obsidian/mihomo not installed"
 fi
 
+# --- BPF LSM tracker object -------------------------------------------------
+BPF_SRC=""
+for c in "${BPF_OBJECT:-}" "$ROOT/crates/obsidian-bpf/target/bpf/bpf_lsm_tracker.bpf.o" \
+       "$ROOT/dist/bpf/bpf_lsm_tracker.bpf.o" "$ROOT/bpf_lsm_tracker.bpf.o"; do
+  [ -n "$c" ] && [ -f "$c" ] && BPF_SRC="$c" && break
+done
+if [ -n "$BPF_SRC" ]; then
+  run install -Dm0644 "$BPF_SRC" "$DESTDIR/usr/lib/obsidian/bpf_lsm_tracker.bpf.o"
+  log "installed $DESTDIR/usr/lib/obsidian/bpf_lsm_tracker.bpf.o"
+else
+  warn "bpf_lsm_tracker.bpf.o not found; $DESTDIR/usr/lib/obsidian/bpf_lsm_tracker.bpf.o not installed"
+fi
+
+# --- SELinux policy (optional) ----------------------------------------------
+SELINUX_PP=""
+for c in "${SELINUX_PP:-}" "$ROOT/packaging/selinux/obsidian.pp" "$ROOT/dist/selinux/obsidian.pp"; do
+  [ -n "$c" ] && [ -f "$c" ] && SELINUX_PP="$c" && break
+done
+if [ -n "$SELINUX_PP" ]; then
+  run install -Dm0644 "$SELINUX_PP" "$DESTDIR/usr/lib/obsidian/obsidian.pp"
+  log "installed $DESTDIR/usr/lib/obsidian/obsidian.pp"
+else
+  warn "obsidian.pp not found; SELinux policy not installed"
+fi
+
 # --- systemd units (repo-relative, never "installer/"-prefixed) ------------
 UNIT_SRC="$ROOT/packaging/systemd"
 UNIT_DST="/usr/lib/systemd/system"
@@ -63,7 +88,6 @@ done
 # --- config, data, optional assets -----------------------------------------
 put "$ROOT/installer/obsidian-default.nft"            "/etc/obsidian/obsidian-default.nft"  0644
 put "$ROOT/packaging/config/obsidian.toml.example"    "/etc/obsidian/obsidian.toml"         0640
-put "$ROOT/packaging/config/slim-host-doh.yaml"       "/etc/obsidian/slim-host-doh.yaml"    0640
 put "$ROOT/packaging/mihomo/NOTICE"                   "/usr/share/obsidian/mihomo/NOTICE"   0644
 put "$ROOT/packaging/tmpfiles/obsidian.conf"          "/usr/lib/tmpfiles.d/obsidian.conf"   0644
 put "$ROOT/packaging/sysusers.d/obsidian.conf"        "/usr/lib/sysusers.d/obsidian.conf"   0644
@@ -77,7 +101,7 @@ if [ -z "$DESTDIR" ] && [ "$ENABLE_SERVICES" = 1 ]; then
   fi
   if command -v systemctl >/dev/null 2>&1; then
     run systemctl daemon-reload || warn "systemctl daemon-reload failed"
-    run systemctl enable --now obsidian.socket obsidian.service mihomo-slim.service \
+    run systemctl enable --now obsidian.socket obsidian.service \
       || warn "systemctl enable failed (live systemd may be unavailable)"
   fi
 else
